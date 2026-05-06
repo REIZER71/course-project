@@ -150,6 +150,7 @@ def classify_measurements(input_data: MeasurementInput, db: Session = Depends(ge
     # 6. Формирование ответа
     symbolic_res = SymbolicResult(
         state_level=expert_result.итоговый_уровень,
+        previous_level=prev_state_level,
         state_name=expert_result.название_состояния,
         dynamics=expert_result.динамика,
         explanation=expert_result.объяснение
@@ -342,27 +343,28 @@ def get_clinical_mappings(cp_id: int, db: Session = Depends(get_db)):
     
     return {"available": available, "selected": selected}
 
-class MappingIds(BaseModel):
-    parameter_ids: list[int]
+class UniversalRelPayload(BaseModel):
+    relation_type: str
+    parent_id: int
+    child_ids: list[int]
+    action: str
 
-@app.post("/api/kb/clinical_mappings/{cp_id}/add")
-def add_clinical_mappings(cp_id: int, payload: MappingIds, db: Session = Depends(get_db)):
-    from models import KBClinicalMapping
-    for pid in payload.parameter_ids:
-        exists = db.query(KBClinicalMapping).filter_by(clinical_picture_id=cp_id, parameter_id=pid).first()
-        if not exists:
-            db.add(KBClinicalMapping(clinical_picture_id=cp_id, parameter_id=pid))
-    db.commit()
-    return {"status": "success"}
-
-@app.post("/api/kb/clinical_mappings/{cp_id}/remove")
-def remove_clinical_mappings(cp_id: int, payload: MappingIds, db: Session = Depends(get_db)):
-    from models import KBClinicalMapping
-    db.query(KBClinicalMapping).filter(
-        KBClinicalMapping.clinical_picture_id == cp_id,
-        KBClinicalMapping.parameter_id.in_(payload.parameter_ids)
-    ).delete(synchronize_session=False)
-    db.commit()
+@app.post("/api/kb/rel")
+def handle_universal_relation(payload: UniversalRelPayload, db: Session = Depends(get_db)):
+    if payload.relation_type == "clinical_picture":
+        from models import KBClinicalMapping
+        for pid in payload.child_ids:
+            if payload.action == "add":
+                exists = db.query(KBClinicalMapping).filter_by(clinical_picture_id=payload.parent_id, parameter_id=pid).first()
+                if not exists:
+                    db.add(KBClinicalMapping(clinical_picture_id=payload.parent_id, parameter_id=pid))
+            elif payload.action == "remove":
+                db.query(KBClinicalMapping).filter(
+                    KBClinicalMapping.clinical_picture_id == payload.parent_id,
+                    KBClinicalMapping.parameter_id == pid
+                ).delete(synchronize_session=False)
+        db.commit()
+    # Expand to other relation types if needed
     return {"status": "success"}
 
 # Mount static files at the end to avoid shadowing API routes

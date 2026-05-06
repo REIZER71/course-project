@@ -39,6 +39,7 @@ class MeasurementInput(BaseModel):
 
 class SymbolicResult(BaseModel):
     state_level: int = Field(..., description="Уровень состояния (1-4)")
+    previous_level: Optional[int] = Field(None, description="Предыдущий уровень состояния")
     state_name: str = Field(..., description="Название состояния")
     dynamics: Optional[str] = Field(None, description="Динамика (Улучшение/Стабильно/Ухудшение/None)")
     explanation: str = Field(..., description="Объяснение экспертной системы")
