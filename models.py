@@ -142,6 +142,37 @@ class KBSeverityMapping(Base):
         )
 
 
+class KBEvaluation(Base):
+    __tablename__ = "kb_evaluation"
+    id: int = Column(Integer, primary_key=True, autoincrement=True)
+    name: str = Column(String(128), nullable=False, unique=True)
+
+class KBClinicalPicture(Base):
+    __tablename__ = "kb_clinical_picture"
+    id: int = Column(Integer, primary_key=True, autoincrement=True)
+    name: str = Column(String(128), nullable=False, unique=True)
+    
+class KBClinicalMapping(Base):
+    __tablename__ = "kb_clinical_mapping"
+    id: int = Column(Integer, primary_key=True, autoincrement=True)
+    clinical_picture_id: int = Column(Integer, ForeignKey("kb_clinical_picture.id"), nullable=False)
+    parameter_id: int = Column(Integer, ForeignKey("kb_parameter.id"), nullable=False)
+
+class KBNormalValues(Base):
+    __tablename__ = "kb_normal_values"
+    id: int = Column(Integer, primary_key=True, autoincrement=True)
+    parameter_id: int = Column(Integer, ForeignKey("kb_parameter.id"), nullable=False)
+    min_val: float | None = Column(Float, nullable=True)
+    max_val: float | None = Column(Float, nullable=True)
+
+class KBSuitabilityValues(Base):
+    __tablename__ = "kb_suitability_values"
+    id: int = Column(Integer, primary_key=True, autoincrement=True)
+    parameter_id: int = Column(Integer, ForeignKey("kb_parameter.id"), nullable=False)
+    min_val: float | None = Column(Float, nullable=True)
+    max_val: float | None = Column(Float, nullable=True)
+
+
 # ──────────────────────────────────────────────
 # Monitoring Base tables
 # ──────────────────────────────────────────────

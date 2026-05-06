@@ -289,5 +289,81 @@ def check_kb_completeness(db: Session = Depends(get_db)):
         
     return {"report": reports}
 
+class SimpleNameCreate(BaseModel):
+    name: str
+
+@app.post("/api/kb/parameters")
+def add_kb_parameter(item: SimpleNameCreate, db: Session = Depends(get_db)):
+    db.add(KBParameter(name=item.name, data_type="numeric"))
+    db.commit()
+    return {"status": "success"}
+
+@app.post("/api/kb/states")
+def add_kb_state(item: SimpleNameCreate, db: Session = Depends(get_db)):
+    max_level = db.query(KBState).count() + 1
+    db.add(KBState(name=item.name, severity_level=max_level))
+    db.commit()
+    return {"status": "success"}
+
+@app.get("/api/kb/evaluations")
+def get_kb_evaluations(db: Session = Depends(get_db)):
+    from models import KBEvaluation
+    return db.query(KBEvaluation).all()
+
+@app.post("/api/kb/evaluations")
+def add_kb_evaluation(item: SimpleNameCreate, db: Session = Depends(get_db)):
+    from models import KBEvaluation
+    db.add(KBEvaluation(name=item.name))
+    db.commit()
+    return {"status": "success"}
+
+@app.get("/api/kb/clinical_pictures")
+def get_kb_clinical_pictures(db: Session = Depends(get_db)):
+    from models import KBClinicalPicture
+    return db.query(KBClinicalPicture).all()
+
+@app.post("/api/kb/clinical_pictures")
+def add_kb_clinical_picture(item: SimpleNameCreate, db: Session = Depends(get_db)):
+    from models import KBClinicalPicture
+    db.add(KBClinicalPicture(name=item.name))
+    db.commit()
+    return {"status": "success"}
+
+@app.get("/api/kb/clinical_mappings/{cp_id}")
+def get_clinical_mappings(cp_id: int, db: Session = Depends(get_db)):
+    from models import KBClinicalMapping
+    mappings = db.query(KBClinicalMapping).filter(KBClinicalMapping.clinical_picture_id == cp_id).all()
+    selected_ids = [m.parameter_id for m in mappings]
+    
+    all_params = db.query(KBParameter).all()
+    
+    available = [{"id": p.id, "name": p.name} for p in all_params if p.id not in selected_ids]
+    selected = [{"id": p.id, "name": p.name} for p in all_params if p.id in selected_ids]
+    
+    return {"available": available, "selected": selected}
+
+class MappingIds(BaseModel):
+    parameter_ids: list[int]
+
+@app.post("/api/kb/clinical_mappings/{cp_id}/add")
+def add_clinical_mappings(cp_id: int, payload: MappingIds, db: Session = Depends(get_db)):
+    from models import KBClinicalMapping
+    for pid in payload.parameter_ids:
+        exists = db.query(KBClinicalMapping).filter_by(clinical_picture_id=cp_id, parameter_id=pid).first()
+        if not exists:
+            db.add(KBClinicalMapping(clinical_picture_id=cp_id, parameter_id=pid))
+    db.commit()
+    return {"status": "success"}
+
+@app.post("/api/kb/clinical_mappings/{cp_id}/remove")
+def remove_clinical_mappings(cp_id: int, payload: MappingIds, db: Session = Depends(get_db)):
+    from models import KBClinicalMapping
+    db.query(KBClinicalMapping).filter(
+        KBClinicalMapping.clinical_picture_id == cp_id,
+        KBClinicalMapping.parameter_id.in_(payload.parameter_ids)
+    ).delete(synchronize_session=False)
+    db.commit()
+    return {"status": "success"}
+
 # Mount static files at the end to avoid shadowing API routes
 app.mount("/", StaticFiles(directory="static", html=True), name="static")
