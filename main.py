@@ -162,6 +162,21 @@ def classify_measurements(input_data: MeasurementInput, db: Session = Depends(ge
         probabilities=lstm_result_raw["вероятности"]
     )
 
+    # Save to history
+    from models import History, KBState
+    from datetime import datetime
+    
+    current_state_obj = db.query(KBState).filter(KBState.severity_level == expert_result.итоговый_уровень).first()
+    if current_state_obj:
+        new_history = History(
+            timestamp=datetime.now(),
+            state_id=current_state_obj.id,
+            dynamics=expert_result.динамика,
+            evaluation="Автоматическая классификация"
+        )
+        db.add(new_history)
+        db.commit()
+
     return ClassificationResponse(symbolic_ai=symbolic_res, lstm_model=ml_res)
 
 

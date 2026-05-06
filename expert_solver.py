@@ -176,7 +176,7 @@ class AstronomyExpertSystem:
                     if лучший_уровень is None:
                         лучший_уровень = правило.уровень
 
-            return лучший_уровень if лучший_уровень is not None else 4
+            return лучший_уровень if лучший_уровень is not None else 1
 
         else:
             # Категориальный параметр

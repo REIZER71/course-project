@@ -78,7 +78,6 @@ document.addEventListener('DOMContentLoaded', () => {
             if (cpRes.ok) dictClinicalPictures = await cpRes.json();
             
             buildMonitoringForm();
-            populateEvalSelect();
         } catch (e) {
             console.error("Init fetch error", e);
         }
@@ -234,11 +233,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await fetch('/api/history');
             const data = await res.json();
             
-            // monitoring tab
             historyTableBody.innerHTML = '';
             if (data.length === 0) historyTableBody.innerHTML = `<tr><td colspan="4" class="text-center">Нет данных</td></tr>`;
             
-            // evaluation tab
             evaluationTableBody.innerHTML = '';
             if (data.length === 0) evaluationTableBody.innerHTML = `<tr><td colspan="3" class="text-center">Нет данных</td></tr>`;
 
@@ -252,14 +249,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 evaluationTableBody.innerHTML += `<tr><td>${dt}</td><td>${h.state_name}</td><td>${h.evaluation || '-'}</td></tr>`;
             });
         } catch (e) {}
-    }
-
-    function populateEvalSelect() {
-        evalSelect.innerHTML = '';
-        dictEvaluations.forEach(ev => {
-            const opt = document.createElement('option'); opt.value = ev.id; opt.textContent = ev.name;
-            evalSelect.appendChild(opt);
-        });
     }
 
     // ==========================================
@@ -294,7 +283,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         try {
             await fetch(`${endpoint}/${id}`, { method: 'DELETE' });
-            loadGenericEntity();
+            await initApp(); // Resync dictionaries
+            loadGenericEntity(); // Refresh UI
         } catch(e) {}
     };
 
@@ -310,6 +300,7 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             await fetch(endpoint, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({name: val}) });
             genericEntityInput.value = '';
+            await initApp(); // Resync dictionaries
             loadGenericEntity();
         } catch (e) {}
         finally { genericEntityAddBtn.disabled = false; }
@@ -322,13 +313,21 @@ document.addEventListener('DOMContentLoaded', () => {
         dlParentSelect.innerHTML = '<option value="">-- Выберите --</option>';
         currentParentId = null;
         dlAvailable.innerHTML = dlSelected.innerHTML = '';
-        document.getElementById('dlLeftTitle').textContent = "Множество";
-        document.getElementById('dlRightTitle').textContent = "Выбранные";
 
         let dataSource = [];
-        if (currentDualListboxType === 'kb-clinical') dataSource = dictClinicalPictures;
-        else if (currentDualListboxType === 'kb-clinical-states') dataSource = dictStates;
-        else dataSource = dictParameters;
+        if (currentDualListboxType === 'kb-clinical') {
+            document.getElementById('dlLeftTitle').textContent = "Множество показателей";
+            document.getElementById('dlRightTitle').textContent = "Выбранные показатели";
+            dataSource = dictEvaluations;
+        } else if (currentDualListboxType === 'kb-clinical-states') {
+            document.getElementById('dlLeftTitle').textContent = "Множество показателей";
+            document.getElementById('dlRightTitle').textContent = "Выбранные показатели";
+            dataSource = dictStates;
+        } else if (currentDualListboxType === 'kb-normal' || currentDualListboxType === 'kb-possible') {
+            document.getElementById('dlLeftTitle').textContent = "Возможные значения";
+            document.getElementById('dlRightTitle').textContent = "Нормальные значения";
+            dataSource = dictParameters;
+        }
 
         dataSource.forEach(item => {
             const opt = document.createElement('option'); opt.value = item.id; opt.textContent = item.name;
@@ -352,9 +351,21 @@ document.addEventListener('DOMContentLoaded', () => {
             if (currentDualListboxType === 'kb-clinical') {
                 const res = await fetch(`/api/kb/clinical_mappings/${currentParentId}`);
                 if (res.ok) data = await res.json();
-            } else {
-                // Mock logic for other tabs to prevent empty lists
+            } else if (currentDualListboxType === 'kb-clinical-states') {
+                // mock using parameters
                 data.available = dictParameters.map(p => ({id: p.id, name: p.name}));
+            } else {
+                // kb-normal or kb-possible
+                const paramObj = dictParameters.find(p => p.id === parseInt(currentParentId));
+                if (paramObj && paramObj.data_type === 'categorical' && categoricalOptions[paramObj.name]) {
+                    data.available = categoricalOptions[paramObj.name].map((val, idx) => ({id: idx+1, name: val}));
+                } else {
+                    data.available = [
+                        {id: 1, name: "Диапазон 1 (Норма)"},
+                        {id: 2, name: "Диапазон 2 (Откл)"},
+                        {id: 3, name: "Диапазон 3 (Крит)"}
+                    ];
+                }
             }
 
             dlAvailable.innerHTML = '';
