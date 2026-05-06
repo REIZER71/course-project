@@ -185,5 +185,109 @@ def reload_knowledge_base():
     _ = expert_system.правила
     return {"status": "success", "message": "Knowledge base rules reloaded successfully."}
 
+@app.get("/api/history")
+def get_history(db: Session = Depends(get_db)):
+    """Получение журнала последних 5 оценок."""
+    history_records = db.query(History).order_by(History.timestamp.desc()).limit(5).all()
+    result = []
+    for h in history_records:
+        result.append({
+            "timestamp": h.timestamp.isoformat(),
+            "state_level": h.state.severity_level,
+            "state_name": h.state.name,
+            "dynamics": h.dynamics,
+            "evaluation": h.evaluation
+        })
+    return result
+
+@app.get("/api/kb/mappings")
+def get_kb_mappings(db: Session = Depends(get_db)):
+    """Получение всех правил (mappings)."""
+    from models import KBSeverityMapping
+    mappings = db.query(KBSeverityMapping).all()
+    result = []
+    for m in mappings:
+        result.append({
+            "id": m.id,
+            "parameter_id": m.parameter_id,
+            "parameter_name": m.parameter.name,
+            "severity_level": m.severity_level,
+            "min_val": m.min_val,
+            "max_val": m.max_val,
+            "categorical_value": m.categorical_value
+        })
+    return result
+
+from pydantic import BaseModel
+class MappingCreate(BaseModel):
+    parameter_id: int
+    severity_level: int
+    min_val: float | None = None
+    max_val: float | None = None
+    categorical_value: str | None = None
+
+@app.post("/api/kb/mappings")
+def add_kb_mapping(mapping: MappingCreate, db: Session = Depends(get_db)):
+    from models import KBSeverityMapping
+    new_mapping = KBSeverityMapping(
+        parameter_id=mapping.parameter_id,
+        severity_level=mapping.severity_level,
+        min_val=mapping.min_val,
+        max_val=mapping.max_val,
+        categorical_value=mapping.categorical_value
+    )
+    db.add(new_mapping)
+    db.commit()
+    return {"status": "success"}
+
+@app.delete("/api/kb/mappings/{mapping_id}")
+def delete_kb_mapping(mapping_id: int, db: Session = Depends(get_db)):
+    from models import KBSeverityMapping
+    obj = db.query(KBSeverityMapping).filter(KBSeverityMapping.id == mapping_id).first()
+    if obj:
+        db.delete(obj)
+        db.commit()
+    return {"status": "success"}
+
+@app.get("/api/kb/check")
+def check_kb_completeness(db: Session = Depends(get_db)):
+    """Проверка полноты знаний (разрывы в числовых диапазонах)."""
+    from models import KBSeverityMapping
+    parameters = db.query(KBParameter).filter(KBParameter.data_type == 'numeric').all()
+    reports = []
+    
+    for p in parameters:
+        mappings = db.query(KBSeverityMapping).filter(KBSeverityMapping.parameter_id == p.id).all()
+        # Сортируем интервалы по min_val
+        intervals = []
+        for m in mappings:
+            # Для проверки примем None как бесконечность
+            min_v = m.min_val if m.min_val is not None else float('-inf')
+            max_v = m.max_val if m.max_val is not None else float('inf')
+            intervals.append((min_v, max_v))
+            
+        intervals.sort(key=lambda x: x[0])
+        
+        gaps = []
+        if not intervals:
+            reports.append(f"Параметр [{p.name}]: нет правил.")
+            continue
+            
+        current_max = intervals[0][1]
+        for i in range(1, len(intervals)):
+            min_v, max_v = intervals[i]
+            if min_v > current_max:
+                # Разрыв
+                gaps.append(f"({current_max} - {min_v})")
+            current_max = max(current_max, max_v)
+            
+        if gaps:
+            reports.append(f"Параметр [{p.name}]: обнаружен разрыв в диапазоне {', '.join(gaps)}")
+            
+    if not reports:
+        reports.append("База знаний полна и непротиворечива.")
+        
+    return {"report": reports}
+
 # Mount static files at the end to avoid shadowing API routes
 app.mount("/", StaticFiles(directory="static", html=True), name="static")

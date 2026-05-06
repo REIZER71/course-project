@@ -6,18 +6,23 @@ document.addEventListener('DOMContentLoaded', () => {
     const roleSelect = document.getElementById('roleSelect');
     const sidebarMenuItems = document.querySelectorAll('.sidebar-menu li');
     const contentSections = document.querySelectorAll('.content-section');
+    const windowTitle = document.getElementById('windowTitle');
     
     const formFieldsContainer = document.getElementById('formFieldsContainer');
     const measurementForm = document.getElementById('measurementForm');
     const resultContainer = document.getElementById('resultContainer');
     const btnSubmit = document.getElementById('btnSubmit');
-    
-    const btnEvalSubmit = document.getElementById('btnEvalSubmit');
-    const evalResultContainer = document.getElementById('evalResultContainer');
+    const historyTableBody = document.getElementById('historyTableBody');
 
     const btnReloadKb = document.getElementById('btnReloadKb');
-    const kbMessage = document.getElementById('kbMessage');
-    const kbTableBody = document.getElementById('kbTableBody');
+    const kbRulesBody = document.getElementById('kbRulesBody');
+    const addRuleForm = document.getElementById('addRuleForm');
+    const newRuleParam = document.getElementById('newRuleParam');
+
+    const btnCheckKb = document.getElementById('btnCheckKb');
+    const kbCheckResult = document.getElementById('kbCheckResult');
+
+    let globalParameters = [];
 
     // Mapping Russian to English keys for the API
     const ruToEnMap = {
@@ -41,22 +46,14 @@ document.addEventListener('DOMContentLoaded', () => {
         ]
     };
 
-    const defaultValues = {
-        "Температура": 15.0,
-        "Влажность": 45.0,
-        "Концентрация частиц": 5.0,
-        "Световое загрязнение": 3.0
-    };
-
     // Role Management
     roleSelect.addEventListener('change', (e) => {
         currentUserRole = e.target.value;
         applyRoleRestrictions();
         
-        // If current tab becomes locked, switch to monitoring
         const activeTab = document.querySelector('.sidebar-menu li.active');
         if (activeTab && activeTab.classList.contains('role-restricted') && currentUserRole === 'SPECIALIST') {
-            switchTab('monitoring');
+            document.querySelector('.sidebar-menu li[data-target="monitoring"]').click();
         }
     });
 
@@ -80,29 +77,28 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            switchTab(target);
+            // Update title
+            const newTitle = item.getAttribute('data-title');
+            if (newTitle) windowTitle.textContent = newTitle;
+
+            // Update menu
+            sidebarMenuItems.forEach(li => li.classList.remove('active'));
+            item.classList.add('active');
+
+            // Update content
+            contentSections.forEach(section => {
+                if (section.id === target) {
+                    section.style.display = 'flex';
+                } else {
+                    section.style.display = 'none';
+                }
+            });
+
+            // Load specifics if needed
+            if (target === 'monitoring') loadHistory();
+            if (target === 'kb-edit') loadKbMappings();
         });
     });
-
-    function switchTab(targetId) {
-        // Update menu
-        sidebarMenuItems.forEach(li => {
-            if (li.getAttribute('data-target') === targetId) {
-                li.classList.add('active');
-            } else {
-                li.classList.remove('active');
-            }
-        });
-
-        // Update content
-        contentSections.forEach(section => {
-            if (section.id === targetId) {
-                section.classList.add('active');
-            } else {
-                section.classList.remove('active');
-            }
-        });
-    }
 
     // Initialize UI
     async function init() {
@@ -110,10 +106,11 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const res = await fetch('/api/kb/parameters');
             if (!res.ok) throw new Error('Network error');
-            const parameters = await res.json();
+            globalParameters = await res.json();
             
-            buildForm(parameters);
-            buildKbTable(parameters);
+            buildForm(globalParameters);
+            populateParamSelect(globalParameters);
+            loadHistory();
         } catch (error) {
             console.error('Failed to load parameters:', error);
             formFieldsContainer.innerHTML = `<tr><td colspan="2" class="text-danger text-center">Ошибка загрузки данных API</td></tr>`;
@@ -122,19 +119,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function buildForm(parameters) {
         formFieldsContainer.innerHTML = '';
-
         parameters.forEach(param => {
             const enKey = ruToEnMap[param.name];
             if (!enKey) return; 
 
             const tr = document.createElement('tr');
             
-            // Label column
             const tdLabel = document.createElement('td');
-            const labelText = param.name + (param.unit ? `, ${param.unit}` : '');
-            tdLabel.textContent = labelText;
+            tdLabel.textContent = param.name + (param.unit ? `, ${param.unit}` : '');
 
-            // Input column
             const tdInput = document.createElement('td');
             let inputElement;
 
@@ -158,46 +151,136 @@ document.addEventListener('DOMContentLoaded', () => {
                 inputElement.className = 'classic-input';
                 inputElement.id = `input_${enKey}`;
                 inputElement.required = true;
-                if (defaultValues[param.name] !== undefined) {
-                    inputElement.value = defaultValues[param.name];
-                }
+                inputElement.value = 0; // default empty looking
             }
 
             tdInput.appendChild(inputElement);
-            
             tr.appendChild(tdLabel);
             tr.appendChild(tdInput);
             formFieldsContainer.appendChild(tr);
         });
     }
 
-    function buildKbTable(parameters) {
-        kbTableBody.innerHTML = '';
-        parameters.forEach(param => {
-            const tr = document.createElement('tr');
-            tr.innerHTML = `
-                <td>${param.id}</td>
-                <td>${param.name}</td>
-                <td>${param.unit || ''}</td>
-                <td>${param.data_type === 'numeric' ? 'Числовой' : 'Категориальный'}</td>
-            `;
-            kbTableBody.appendChild(tr);
+    function populateParamSelect(parameters) {
+        newRuleParam.innerHTML = '';
+        parameters.forEach(p => {
+            const opt = document.createElement('option');
+            opt.value = p.id;
+            opt.textContent = p.name;
+            newRuleParam.appendChild(opt);
         });
     }
+
+    // Load History
+    async function loadHistory() {
+        try {
+            const res = await fetch('/api/history');
+            if (res.ok) {
+                const history = await res.json();
+                historyTableBody.innerHTML = '';
+                if (history.length === 0) {
+                    historyTableBody.innerHTML = `<tr><td colspan="4" class="text-center">Нет данных</td></tr>`;
+                    return;
+                }
+
+                history.forEach(h => {
+                    const tr = document.createElement('tr');
+                    
+                    let dynamicsIcon = '↔';
+                    if (h.dynamics) {
+                        const d = h.dynamics.toLowerCase();
+                        if (d === 'improving' || d === 'улучшение') dynamicsIcon = '↓';
+                        else if (d === 'worsening' || d === 'ухудшение') dynamicsIcon = '↑';
+                    }
+
+                    const dt = new Date(h.timestamp);
+                    const formattedDate = dt.toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'});
+
+                    tr.innerHTML = `
+                        <td>${formattedDate}</td>
+                        <td>${h.state_name}</td>
+                        <td class="fs-5 text-center"><b>${dynamicsIcon}</b></td>
+                        <td>${h.evaluation || '-'}</td>
+                    `;
+                    historyTableBody.appendChild(tr);
+                });
+            }
+        } catch (e) {
+            console.error("Failed to load history", e);
+        }
+    }
+
+    // Load KB Mappings
+    async function loadKbMappings() {
+        kbRulesBody.innerHTML = `<tr><td colspan="4" class="text-center">Загрузка...</td></tr>`;
+        try {
+            const res = await fetch('/api/kb/mappings');
+            if (res.ok) {
+                const mappings = await res.json();
+                kbRulesBody.innerHTML = '';
+                mappings.forEach(m => {
+                    const tr = document.createElement('tr');
+                    
+                    let rangeStr = '';
+                    if (m.categorical_value) rangeStr = `Значение: ${m.categorical_value}`;
+                    else rangeStr = `Min: ${m.min_val !== null ? m.min_val : '-∞'}, Max: ${m.max_val !== null ? m.max_val : '+∞'}`;
+
+                    tr.innerHTML = `
+                        <td>
+                            <button class="classic-btn text-danger py-0 px-2" onclick="deleteRule(${m.id})">✖</button>
+                        </td>
+                        <td>${m.parameter_name}</td>
+                        <td>${m.severity_level}</td>
+                        <td>${rangeStr}</td>
+                    `;
+                    kbRulesBody.appendChild(tr);
+                });
+            }
+        } catch (e) {
+            console.error(e);
+            kbRulesBody.innerHTML = `<tr><td colspan="4" class="text-center text-danger">Ошибка</td></tr>`;
+        }
+    }
+
+    window.deleteRule = async function(id) {
+        if (!confirm('Удалить правило?')) return;
+        try {
+            await fetch(`/api/kb/mappings/${id}`, { method: 'DELETE' });
+            loadKbMappings();
+        } catch(e) {
+            alert('Ошибка удаления');
+        }
+    };
+
+    // Add Rule Submit
+    addRuleForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const payload = {
+            parameter_id: parseInt(document.getElementById('newRuleParam').value),
+            severity_level: parseInt(document.getElementById('newRuleLevel').value),
+            min_val: document.getElementById('newRuleMin').value ? parseFloat(document.getElementById('newRuleMin').value) : null,
+            max_val: document.getElementById('newRuleMax').value ? parseFloat(document.getElementById('newRuleMax').value) : null,
+            categorical_value: document.getElementById('newRuleCat').value || null
+        };
+
+        try {
+            await fetch('/api/kb/mappings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const modal = bootstrap.Modal.getInstance(document.getElementById('addRuleModal'));
+            if(modal) modal.hide();
+            addRuleForm.reset();
+            loadKbMappings();
+        } catch (e) {
+            alert('Ошибка добавления правила');
+        }
+    });
 
     // Monitoring Form Submission
     measurementForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        await performClassification(resultContainer, btnSubmit);
-    });
-
-    // Evaluation Form Submission (simulates identical logic per prompt)
-    btnEvalSubmit.addEventListener('click', async () => {
-        await performClassification(evalResultContainer, btnEvalSubmit);
-    });
-
-    async function performClassification(container, btn) {
-        // Collect data
         const payload = {};
         for (const [ruKey, enKey] of Object.entries(ruToEnMap)) {
             const input = document.getElementById(`input_${enKey}`);
@@ -206,9 +289,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
 
-        const originalBtnText = btn.textContent;
-        btn.textContent = 'Обработка...';
-        btn.disabled = true;
+        const originalBtnText = btnSubmit.textContent;
+        btnSubmit.textContent = 'Обработка...';
+        btnSubmit.disabled = true;
 
         try {
             const res = await fetch('/api/classify', {
@@ -218,59 +301,69 @@ document.addEventListener('DOMContentLoaded', () => {
             });
 
             if (!res.ok) throw new Error('Classification failed');
-            
             const data = await res.json();
-            
             const sym = data.symbolic_ai;
             const ml = data.lstm_model;
 
-            container.style.display = 'block';
-            container.innerHTML = `
+            let dynamicsIcon = '↔';
+            if (sym.dynamics) {
+                const d = sym.dynamics.toLowerCase();
+                if (d === 'improving' || d === 'улучшение') dynamicsIcon = '↓';
+                else if (d === 'worsening' || d === 'ухудшение') dynamicsIcon = '↑';
+            }
+
+            resultContainer.style.display = 'block';
+            resultContainer.innerHTML = `
                 <strong>Результат классификации:</strong><br><br>
                 <u>Символьная Экспертная Система:</u><br>
                 Состояние: <b>${sym.state_name}</b> (Уровень ${sym.state_level})<br>
-                Динамика: ${sym.dynamics || 'Неизвестно'}<br>
+                Динамика: <b><span style="font-size: 1.2em;">${dynamicsIcon}</span> ${sym.dynamics || 'Неизвестно'}</b><br>
                 Пояснение: ${sym.explanation}<br><br>
                 <u>Нейросеть LSTM:</u><br>
                 Предсказанный класс: <b>${ml.predicted_state}</b><br>
                 Уверенность: ${ml.confidence}%<br>
             `;
+
+            // Update history
+            loadHistory();
         } catch (error) {
             console.error(error);
-            container.style.display = 'block';
-            container.innerHTML = `<span style="color:red;">Ошибка выполнения классификации.</span>`;
+            resultContainer.style.display = 'block';
+            resultContainer.innerHTML = `<span style="color:red;">Ошибка выполнения классификации.</span>`;
         } finally {
-            btn.textContent = originalBtnText;
-            btn.disabled = false;
+            btnSubmit.textContent = originalBtnText;
+            btnSubmit.disabled = false;
         }
-    }
+    });
 
-    // Reload KB
-    btnReloadKb.addEventListener('click', async () => {
-        const originalText = btnReloadKb.textContent;
-        btnReloadKb.textContent = 'Загрузка...';
-        btnReloadKb.disabled = true;
-        kbMessage.textContent = '';
+    // Check KB Completeness
+    btnCheckKb.addEventListener('click', async () => {
+        btnCheckKb.textContent = 'Проверка...';
+        btnCheckKb.disabled = true;
+        kbCheckResult.style.display = 'none';
 
         try {
-            const res = await fetch('/api/kb/reload', { method: 'POST' });
+            const res = await fetch('/api/kb/check');
             if (res.ok) {
-                kbMessage.textContent = 'База знаний успешно обновлена.';
-            } else {
-                throw new Error('Failed to reload');
+                const data = await res.json();
+                kbCheckResult.innerHTML = `<strong>Отчет проверки:</strong><br><br>` + data.report.join('<br>');
+                kbCheckResult.style.display = 'block';
             }
-        } catch (error) {
-            kbMessage.style.color = 'red';
-            kbMessage.textContent = 'Ошибка при обновлении базы знаний.';
+        } catch(e) {
+            alert("Ошибка выполнения проверки");
         } finally {
-            btnReloadKb.textContent = originalText;
-            btnReloadKb.disabled = false;
-            
-            // Revert message color if it was red
-            setTimeout(() => {
-                kbMessage.style.color = '';
-                kbMessage.textContent = '';
-            }, 3000);
+            btnCheckKb.textContent = 'Запустить проверку';
+            btnCheckKb.disabled = false;
+        }
+    });
+
+    // Reload KB Button
+    btnReloadKb.addEventListener('click', async () => {
+        try {
+            await fetch('/api/kb/reload', { method: 'POST' });
+            alert("База знаний успешно обновлена в памяти сервера.");
+        } catch(e) {
+            alert("Ошибка обновления БЗ");
         }
     });
 
