@@ -3,13 +3,25 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Редактор базы знаний</title>
+    <title>Система мониторинга</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
+    <style>
+        /* strict 1px borders, no shadows */
+        * { box-shadow: none !important; border-radius: 0 !important; }
+        .main-window, .window-titlebar, .sidebar, .sidebar-header, .sidebar-menu li, .section-header, .form-container, .classic-table, .classic-table th, .classic-table td, .classic-input, .classic-btn, .result-box, .listbox-container, .listbox-header, .bottom-panel {
+            border: 1px solid #000 !important;
+        }
+        .main-window { border-width: 2px !important; }
+        .window-titlebar { border-width: 0 0 2px 0 !important; }
+        .sidebar { border-width: 0 1px 0 0 !important; }
+        .sidebar-menu li { border-width: 0 0 1px 0 !important; }
+        .section-header { border-width: 0 0 1px 0 !important; }
+    </style>
 </head>
 <body>
     <div class="top-bar d-flex justify-content-end align-items-center">
-        <label for="roleSelect" class="me-2 fw-bold">Роль пользователя:</label>
+        <label for="roleSelect" class="me-2 fw-bold">Роль:</label>
         <select id="roleSelect" class="classic-input" style="width: 150px;">
             <option value="EXPERT">Эксперт</option>
             <option value="SPECIALIST">Специалист</option>
@@ -20,140 +32,146 @@
         <div class="window-titlebar">
             <div class="title-text" id="windowTitle">Редактор базы знаний</div>
             <div class="window-controls">
-                <div class="win-circle"></div>
-                <div class="win-circle"></div>
-                <div class="win-circle"></div>
+                <div class="win-circle" style="border-radius: 50% !important;"></div>
+                <div class="win-circle" style="border-radius: 50% !important;"></div>
+                <div class="win-circle" style="border-radius: 50% !important;"></div>
             </div>
         </div>
         
         <div class="window-content">
-            <!-- Sidebar -->
             <div class="sidebar">
                 <div class="sidebar-header">Разделы:</div>
                 <ul class="sidebar-menu" id="sidebarMenu">
-                    <li data-target="monitoring" class="role-specialist-only" data-title="Ввод исходных данных">Мониторинг состояния</li>
-                    <li data-target="evaluation" class="role-specialist-only" data-title="Постановка оценки">Постановка оценки</li>
-                    <li data-target="kb-evaluations" class="role-restricted" data-title="Редактор базы знаний">Оценка</li>
-                    <li data-target="kb-states" class="role-restricted" data-title="Редактор базы знаний">Состояние среды</li>
-                    <li data-target="kb-params" class="role-restricted" data-title="Редактор базы знаний">Показатели среды</li>
-                    <li data-target="kb-clinical" class="role-restricted active" data-title="Редактор базы знаний">Клиническая картина</li>
-                    <li data-target="kb-clinical-states" class="role-restricted" data-title="Редактор базы знаний">Клиническая картина по состоянию</li>
-                    <li data-target="kb-normal" class="role-restricted" data-title="Редактор базы знаний">Нормальные значения</li>
-                    <li data-target="kb-possible" class="role-restricted" data-title="Редактор базы знаний">Возможные значения</li>
-                    <li data-target="kb-suitability" class="role-restricted" data-title="Редактор базы знаний">Значения для пригодности</li>
-                    <li data-target="kb-severity" class="role-restricted" data-title="Редактор базы знаний">Степень тяжести значения</li>
+                    <li data-target="monitoring" class="role-specialist" data-title="Ввод исходных данных">Мониторинг состояния</li>
+                    <li data-target="evaluation" class="role-specialist" data-title="Постановка оценки">Постановка оценки</li>
+                    
+                    <li data-target="kb-evaluations" class="role-expert active" data-title="Редактор базы знаний">Оценка</li>
+                    <li data-target="kb-states" class="role-expert" data-title="Редактор базы знаний">Состояние среды</li>
+                    <li data-target="kb-params" class="role-expert" data-title="Редактор базы знаний">Показатели среды</li>
+                    <li data-target="kb-clinical" class="role-expert" data-title="Редактор базы знаний">Клиническая картина</li>
+                    <li data-target="kb-clinical-states" class="role-expert" data-title="Редактор базы знаний">Клиническая картина по состоянию</li>
+                    <li data-target="kb-normal" class="role-expert" data-title="Редактор базы знаний">Нормальные значения</li>
+                    <li data-target="kb-possible" class="role-expert" data-title="Редактор базы знаний">Возможные значения</li>
+                    <li data-target="kb-suitability" class="role-expert" data-title="Редактор базы знаний">Значения для пригодности</li>
+                    <li data-target="kb-severity" class="role-expert" data-title="Редактор базы знаний">Степень тяжести значения</li>
+                    
                     <li data-target="kb-check" data-title="Проверка базы знаний">Проверка полноты</li>
                 </ul>
             </div>
             
-            <!-- Content Area -->
             <div class="content-area">
                 
-                <!-- Monitoring Section (Specialist only) -->
+                <!-- MONITORING -->
                 <div id="monitoring" class="content-section" style="display: none;">
-                    <div class="section-header">
-                        <div class="w-100">Значения показателей</div>
-                    </div>
+                    <div class="section-header"><div class="w-100">Значения показателей</div></div>
                     <div class="form-container">
                         <form id="measurementForm">
-                            <table class="form-table">
-                                <tbody id="formFieldsContainer">
-                                </tbody>
+                            <table class="form-table w-100">
+                                <tbody id="formFieldsContainer"></tbody>
                             </table>
-                            <div class="d-flex justify-content-end mt-4">
+                            <div class="d-flex justify-content-end mt-3">
                                 <button type="submit" class="classic-btn" id="btnSubmit">Выполнить</button>
                             </div>
                         </form>
-                        <div id="resultContainer" class="result-box text-center" style="display:none; border: 2px solid #000; padding: 20px; font-size: 1.1em;">
-                            <!-- Large text result -->
-                        </div>
-                        <div class="mt-4">
-                            <strong>Журнал последних замеров</strong>
-                            <table class="classic-table mt-2">
-                                <thead>
-                                    <tr><th>Дата/Время</th><th>Состояние</th><th>Динамика</th><th>Оценка</th></tr>
-                                </thead>
-                                <tbody id="historyTableBody"></tbody>
-                            </table>
-                        </div>
+                        
+                        <div id="resultContainer" class="result-box mt-3" style="display:none; padding: 20px; font-size: 1.1em; text-align: center;"></div>
                     </div>
                 </div>
 
-                <!-- Evaluation Section -->
+                <!-- EVALUATION -->
                 <div id="evaluation" class="content-section" style="display: none;">
-                    <div class="section-header">
-                        <div>Период наблюдения</div>
-                    </div>
+                    <div class="section-header"><div>Постановка оценки</div></div>
                     <div class="form-container">
                         <div class="d-flex align-items-center mb-3">
-                            <span class="me-2">с</span>
-                            <input type="text" class="classic-input me-3" style="width: 100px;" value="1">
-                            <span class="me-2">по</span>
-                            <input type="text" class="classic-input" style="width: 100px;" value="2">
+                            <label class="me-2 fw-bold">Выберите оценку:</label>
+                            <select id="evalSelect" class="classic-input" style="width: 250px;"></select>
                         </div>
                         <table class="classic-table">
-                            <thead><tr><th>дата/время</th><th>состояние</th><th>оценка</th></tr></thead>
+                            <thead><tr><th>Дата/Время</th><th>Состояние</th><th>Оценка</th></tr></thead>
                             <tbody id="evaluationTableBody"><tr><td colspan="3" class="text-center">Нет данных</td></tr></tbody>
                         </table>
                     </div>
                 </div>
 
-                <!-- KB Simple Entities (Оценка, Состояние среды, Показатели среды) -->
+                <!-- GENERIC LISTS (Оценка, Состояние, Показатели) -->
                 <div id="kb-generic-entity" class="content-section" style="display: none;">
-                    <div class="section-header">
-                        <div class="w-100" id="genericEntityTitle">Показатели</div>
-                    </div>
+                    <div class="section-header"><div class="w-100" id="genericEntityTitle">Справочник</div></div>
                     <div class="form-container d-flex flex-column p-0">
                         <div style="flex-grow: 1; overflow-y: auto;">
-                            <table class="classic-table" style="margin-top:0; border:none;">
+                            <table class="classic-table" style="margin:0; border:none;">
                                 <tbody id="genericEntityList"></tbody>
                             </table>
                         </div>
-                        <div class="bottom-panel">
-                            <input type="text" id="genericEntityInput" class="classic-input" placeholder="Название...">
-                            <button class="classic-btn" id="genericEntityAddBtn">+</button>
+                        <div class="bottom-panel d-flex">
+                            <input type="text" id="genericEntityInput" class="classic-input flex-grow-1 me-2" placeholder="Добавить...">
+                            <button class="classic-btn" id="genericEntityAddBtn" style="width: 40px;">+</button>
                         </div>
                     </div>
                 </div>
 
-                <!-- Generic Dual Listbox Section (Used by Clinical, Normal, Possible, etc) -->
-                <div id="kb-dual-listbox" class="content-section active" style="display: flex;">
-                    <div class="section-header">
-                        <div class="w-100" id="dlSectionTitle">Клиническая картина</div>
-                    </div>
+                <!-- DUAL LISTBOX -->
+                <div id="kb-dual-listbox" class="content-section" style="display: none;">
+                    <div class="section-header"><div class="w-100" id="dlSectionTitle">Клиническая картина</div></div>
                     <div class="form-container d-flex flex-column">
                         <div class="d-flex justify-content-center mb-3 align-items-center">
-                            <select id="dlParentSelect" class="classic-input" style="width: 250px; border: 1px solid #000; box-shadow: none;">
-                                <option value="">-- Выберите значение --</option>
+                            <select id="dlParentSelect" class="classic-input" style="width: 300px;">
+                                <option value="">-- Выберите --</option>
                             </select>
                         </div>
-                        
                         <div class="dual-listbox">
                             <div class="listbox-container">
-                                <div class="listbox-header">Множество показателей</div>
+                                <div class="listbox-header" id="dlLeftTitle">Множество показателей</div>
                                 <ul class="listbox-items" id="dlAvailable"></ul>
                             </div>
-                            
                             <div class="listbox-controls">
                                 <button class="classic-btn" id="btnDlRight">&gt;</button>
                                 <button class="classic-btn" id="btnDlRightAll">&gt;&gt;</button>
                                 <button class="classic-btn" id="btnDlLeft">&lt;</button>
                                 <button class="classic-btn" id="btnDlLeftAll">&lt;&lt;</button>
                             </div>
-
                             <div class="listbox-container">
-                                <div class="listbox-header">Выбранные показатели</div>
+                                <div class="listbox-header" id="dlRightTitle">Выбранные показатели</div>
                                 <ul class="listbox-items" id="dlSelected"></ul>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- KB Check Section -->
-                <div id="kb-check" class="content-section" style="display: none;">
-                    <div class="section-header">
-                        <div class="w-100">Результат проверки</div>
+                <!-- TABULAR EDITOR (Степень тяжести, Значения для пригодности) -->
+                <div id="kb-table-editor" class="content-section" style="display: none;">
+                    <div class="section-header"><div class="w-100" id="tableEditorTitle">Степень тяжести</div></div>
+                    <div class="form-container d-flex flex-column p-0">
+                        <div class="p-3 border-bottom border-dark">
+                            <label class="fw-bold me-2">Показатель:</label>
+                            <select id="teParentSelect" class="classic-input" style="width: 300px;"></select>
+                        </div>
+                        <div style="flex-grow: 1; overflow-y: auto;">
+                            <table class="classic-table" style="margin:0; border:none;">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 40px;">Удал.</th>
+                                        <th>Степень (1-4)</th>
+                                        <th>Мин.</th>
+                                        <th>Макс.</th>
+                                        <th>Категория</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="teTableBody"></tbody>
+                            </table>
+                        </div>
+                        <div class="bottom-panel d-flex gap-2">
+                            <input type="number" id="teLevel" class="classic-input" placeholder="Уров." min="1" max="4" style="width:60px;">
+                            <input type="number" step="any" id="teMin" class="classic-input" placeholder="Мин" style="width:80px;">
+                            <input type="number" step="any" id="teMax" class="classic-input" placeholder="Макс" style="width:80px;">
+                            <input type="text" id="teCat" class="classic-input" placeholder="Категория" style="flex-grow:1;">
+                            <button class="classic-btn fw-bold text-success" id="btnTeAdd" style="width:40px;">+</button>
+                        </div>
                     </div>
+                </div>
+
+                <!-- CHECK -->
+                <div id="kb-check" class="content-section" style="display: none;">
+                    <div class="section-header"><div class="w-100">Результат проверки</div></div>
                     <div class="form-container">
                         <button class="classic-btn mb-3" id="btnCheckKb">Запустить проверку</button>
                         <div id="kbCheckResult" class="result-box" style="display: none; white-space: pre-line;"></div>
@@ -163,7 +181,6 @@
             </div>
         </div>
     </div>
-
     <script src="app.js"></script>
 </body>
 </html>

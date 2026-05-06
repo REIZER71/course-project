@@ -299,11 +299,28 @@ def add_kb_parameter(item: SimpleNameCreate, db: Session = Depends(get_db)):
     db.commit()
     return {"status": "success"}
 
+@app.delete("/api/kb/parameters/{id}")
+def delete_kb_parameter(id: int, db: Session = Depends(get_db)):
+    obj = db.query(KBParameter).filter(KBParameter.id == id).first()
+    if obj:
+        # related mappings are cascade deleted
+        db.delete(obj)
+        db.commit()
+    return {"status": "success"}
+
 @app.post("/api/kb/states")
 def add_kb_state(item: SimpleNameCreate, db: Session = Depends(get_db)):
     max_level = db.query(KBState).count() + 1
     db.add(KBState(name=item.name, severity_level=max_level))
     db.commit()
+    return {"status": "success"}
+
+@app.delete("/api/kb/states/{id}")
+def delete_kb_state(id: int, db: Session = Depends(get_db)):
+    obj = db.query(KBState).filter(KBState.id == id).first()
+    if obj:
+        db.delete(obj)
+        db.commit()
     return {"status": "success"}
 
 @app.get("/api/kb/evaluations")
@@ -316,6 +333,15 @@ def add_kb_evaluation(item: SimpleNameCreate, db: Session = Depends(get_db)):
     from models import KBEvaluation
     db.add(KBEvaluation(name=item.name))
     db.commit()
+    return {"status": "success"}
+
+@app.delete("/api/kb/evaluations/{id}")
+def delete_kb_evaluation(id: int, db: Session = Depends(get_db)):
+    from models import KBEvaluation
+    obj = db.query(KBEvaluation).filter(KBEvaluation.id == id).first()
+    if obj:
+        db.delete(obj)
+        db.commit()
     return {"status": "success"}
 
 @app.get("/api/kb/clinical_pictures")

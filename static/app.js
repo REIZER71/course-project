@@ -1,14 +1,16 @@
 document.addEventListener('DOMContentLoaded', () => {
 
-    let currentUserRole = 'EXPERT'; // default
-    let currentGenericEntityType = null; 
-    let currentDualListboxType = null; 
+    let currentUserRole = 'EXPERT';
+    let currentGenericEntityType = null;
+    let currentDualListboxType = null;
+    let currentTableEditorType = null;
     let currentParentId = null;
 
-    let allParameters = [];
-    let allClinicalPictures = [];
+    let dictParameters = [];
+    let dictEvaluations = [];
+    let dictStates = [];
+    let dictClinicalPictures = [];
 
-    // Mapping Russian to English keys for the API
     const ruToEnMap = {
         "Температура": "temperature",
         "Влажность": "humidity",
@@ -19,7 +21,7 @@ document.addEventListener('DOMContentLoaded', () => {
         "Положение Луны": "moon_position",
         "Фаза Луны": "moon_phase"
     };
-    
+
     const categoricalOptions = {
         "Облачность": ["ясно", "переменная облачность", "облачно", "пасмурно"],
         "Положение Солнца": ["за горизонтом", "над горизонтом"],
@@ -30,65 +32,55 @@ document.addEventListener('DOMContentLoaded', () => {
         ]
     };
 
-    // Elements
     const roleSelect = document.getElementById('roleSelect');
     const sidebarMenuItems = document.querySelectorAll('.sidebar-menu li');
     const contentSections = document.querySelectorAll('.content-section');
     const windowTitle = document.getElementById('windowTitle');
 
-    // Monitoring
+    // Monitoring & Evaluation (Specialist)
     const formFieldsContainer = document.getElementById('formFieldsContainer');
     const measurementForm = document.getElementById('measurementForm');
     const resultContainer = document.getElementById('resultContainer');
     const btnSubmit = document.getElementById('btnSubmit');
     const historyTableBody = document.getElementById('historyTableBody');
+    const evaluationTableBody = document.getElementById('evaluationTableBody');
+    const evalSelect = document.getElementById('evalSelect');
 
-    // Generic Entity Panel
-    const kbGenericEntity = document.getElementById('kb-generic-entity');
-    const genericEntityTitle = document.getElementById('genericEntityTitle');
+    // Generic Lists
     const genericEntityList = document.getElementById('genericEntityList');
     const genericEntityInput = document.getElementById('genericEntityInput');
     const genericEntityAddBtn = document.getElementById('genericEntityAddBtn');
 
-    // Dual Listbox Panel
-    const kbDualListbox = document.getElementById('kb-dual-listbox');
-    const dlSectionTitle = document.getElementById('dlSectionTitle');
+    // Dual Listbox
     const dlParentSelect = document.getElementById('dlParentSelect');
     const dlAvailable = document.getElementById('dlAvailable');
     const dlSelected = document.getElementById('dlSelected');
-    const btnDlRight = document.getElementById('btnDlRight');
-    const btnDlRightAll = document.getElementById('btnDlRightAll');
-    const btnDlLeft = document.getElementById('btnDlLeft');
-    const btnDlLeftAll = document.getElementById('btnDlLeftAll');
+
+    // Table Editor
+    const teParentSelect = document.getElementById('teParentSelect');
+    const teTableBody = document.getElementById('teTableBody');
+    const btnTeAdd = document.getElementById('btnTeAdd');
 
     // ==========================================
-    // INIT & ROLES
+    // INIT
     // ==========================================
-    async function init() {
-        applyRoleRestrictions();
-        await fetchAllDictionaries();
-        buildMonitoringForm();
-        loadHistory();
-        
-        // click default tab based on role
-        if (currentUserRole === 'EXPERT') {
-            document.querySelector('.sidebar-menu li[data-target="kb-clinical"]').click();
-        } else {
-            document.querySelector('.sidebar-menu li[data-target="monitoring"]').click();
-        }
-    }
-
-    async function fetchAllDictionaries() {
+    async function initApp() {
         try {
-            const pRes = await fetch('/api/kb/parameters');
-            if (pRes.ok) allParameters = await pRes.json();
+            const [pRes, eRes, sRes, cpRes] = await Promise.all([
+                fetch('/api/kb/parameters'),
+                fetch('/api/kb/evaluations'),
+                fetch('/api/kb/states'),
+                fetch('/api/kb/clinical_pictures')
+            ]);
+            if (pRes.ok) dictParameters = await pRes.json();
+            if (eRes.ok) dictEvaluations = await eRes.json();
+            if (sRes.ok) dictStates = await sRes.json();
+            if (cpRes.ok) dictClinicalPictures = await cpRes.json();
             
-            const cpRes = await fetch('/api/kb/clinical_pictures');
-            if (cpRes.ok) allClinicalPictures = await cpRes.json();
-            
-            // Could fetch states/evaluations if needed globally
-        } catch(e) {
-            console.error("Failed to load dictionaries", e);
+            buildMonitoringForm();
+            populateEvalSelect();
+        } catch (e) {
+            console.error("Init fetch error", e);
         }
     }
 
@@ -96,26 +88,18 @@ document.addEventListener('DOMContentLoaded', () => {
         currentUserRole = e.target.value;
         applyRoleRestrictions();
         
-        const activeTab = document.querySelector('.sidebar-menu li.active');
-        if (!activeTab) return;
-        const target = activeTab.getAttribute('data-target');
-
-        if (currentUserRole === 'SPECIALIST' && activeTab.classList.contains('role-restricted')) {
+        if (currentUserRole === 'SPECIALIST') {
             document.querySelector('.sidebar-menu li[data-target="monitoring"]').click();
-        } else if (currentUserRole === 'EXPERT' && activeTab.classList.contains('role-specialist-only')) {
-            document.querySelector('.sidebar-menu li[data-target="kb-clinical"]').click();
+        } else {
+            document.querySelector('.sidebar-menu li[data-target="kb-evaluations"]').click();
         }
     });
 
     function applyRoleRestrictions() {
         sidebarMenuItems.forEach(li => {
             li.style.display = 'block'; 
-            if (currentUserRole === 'SPECIALIST' && li.classList.contains('role-restricted')) {
-                li.style.display = 'none';
-            }
-            if (currentUserRole === 'EXPERT' && li.classList.contains('role-specialist-only')) {
-                li.style.display = 'none';
-            }
+            if (currentUserRole === 'SPECIALIST' && li.classList.contains('role-expert')) li.style.display = 'none';
+            if (currentUserRole === 'EXPERT' && li.classList.contains('role-specialist')) li.style.display = 'none';
         });
     }
 
@@ -123,8 +107,11 @@ document.addEventListener('DOMContentLoaded', () => {
     // ROUTER
     // ==========================================
     sidebarMenuItems.forEach(item => {
-        item.addEventListener('click', () => {
+        item.addEventListener('click', async () => {
             if (item.style.display === 'none') return; 
+
+            // force re-fetch to ensure fresh dropdowns
+            await initApp();
 
             const target = item.getAttribute('data-target');
             const newTitle = item.getAttribute('data-title');
@@ -133,84 +120,68 @@ document.addEventListener('DOMContentLoaded', () => {
             sidebarMenuItems.forEach(li => li.classList.remove('active'));
             item.classList.add('active');
 
-            contentSections.forEach(section => section.style.display = 'none');
+            contentSections.forEach(sec => sec.style.display = 'none');
 
-            // 1. Generic Entities (Оценка, Состояния, Показатели)
-            if (['kb-evaluations', 'kb-states', 'kb-params'].includes(target)) {
-                kbGenericEntity.style.display = 'flex';
-                currentGenericEntityType = target;
-                if (target === 'kb-evaluations') genericEntityTitle.textContent = 'Оценки';
-                if (target === 'kb-states') genericEntityTitle.textContent = 'Состояния среды';
-                if (target === 'kb-params') genericEntityTitle.textContent = 'Показатели среды';
-                loadGenericEntity();
-            } 
-            // 2. Dual Listbox (Клиническая картина, Нормальные значения и т.д.)
-            else if (['kb-clinical', 'kb-normal', 'kb-possible', 'kb-severity', 'kb-clinical-states', 'kb-suitability'].includes(target)) {
-                kbDualListbox.style.display = 'flex';
-                currentDualListboxType = target;
-                dlSectionTitle.textContent = item.textContent;
-                setupDualListboxSelect(target);
+            if (target === 'monitoring' || target === 'evaluation') {
+                document.getElementById(target).style.display = 'flex';
+                loadHistory();
             }
-            // 3. Other Specific Tabs
+            else if (['kb-evaluations', 'kb-states', 'kb-params'].includes(target)) {
+                document.getElementById('kb-generic-entity').style.display = 'flex';
+                currentGenericEntityType = target;
+                document.getElementById('genericEntityTitle').textContent = item.textContent;
+                loadGenericEntity();
+            }
+            else if (['kb-clinical', 'kb-clinical-states', 'kb-normal', 'kb-possible'].includes(target)) {
+                document.getElementById('kb-dual-listbox').style.display = 'flex';
+                currentDualListboxType = target;
+                document.getElementById('dlSectionTitle').textContent = item.textContent;
+                setupDualListbox();
+            }
+            else if (['kb-severity', 'kb-suitability'].includes(target)) {
+                document.getElementById('kb-table-editor').style.display = 'flex';
+                currentTableEditorType = target;
+                document.getElementById('tableEditorTitle').textContent = item.textContent;
+                setupTableEditor();
+            }
             else {
-                const sec = document.getElementById(target);
-                if (sec) {
-                    sec.style.display = 'flex';
-                    if (target === 'monitoring') loadHistory();
-                } else {
-                    document.getElementById('kb-check').style.display = 'none'; 
-                }
+                document.getElementById(target).style.display = 'flex';
+                if (target === 'kb-check') document.getElementById('kbCheckResult').style.display = 'none';
             }
         });
     });
 
     // ==========================================
-    // MONITORING & EVALUATION (SPECIALIST)
+    // MONITORING & EVALUATION
     // ==========================================
     function buildMonitoringForm() {
         formFieldsContainer.innerHTML = '';
-        if (allParameters.length === 0) {
-            formFieldsContainer.innerHTML = '<tr><td colspan="2" class="text-center">Нет данных. Добавьте параметры в БД.</td></tr>';
+        if (dictParameters.length === 0) {
+            formFieldsContainer.innerHTML = '<tr><td colspan="2" class="text-center">Нет данных</td></tr>';
             return;
         }
-
-        allParameters.forEach(param => {
+        dictParameters.forEach(param => {
             const enKey = ruToEnMap[param.name];
             if (!enKey) return; 
-
             const tr = document.createElement('tr');
             const tdLabel = document.createElement('td');
-            tdLabel.textContent = param.name + (param.unit ? `, ${param.unit}` : '');
-
+            tdLabel.textContent = param.name;
             const tdInput = document.createElement('td');
-            let inputElement;
-
+            
+            let inp;
             if (param.data_type === 'categorical') {
-                inputElement = document.createElement('select');
-                inputElement.className = 'classic-input';
-                inputElement.id = `input_${enKey}`;
-                inputElement.required = true;
-                
-                const options = categoricalOptions[param.name] || ["unknown"];
-                options.forEach(opt => {
-                    const option = document.createElement('option');
-                    option.value = opt;
-                    option.textContent = opt;
-                    inputElement.appendChild(option);
+                inp = document.createElement('select');
+                inp.className = 'classic-input';
+                (categoricalOptions[param.name] || []).forEach(o => {
+                    const opt = document.createElement('option'); opt.value = opt.textContent = o; inp.appendChild(opt);
                 });
             } else {
-                inputElement = document.createElement('input');
-                inputElement.type = 'number';
-                inputElement.step = 'any';
-                inputElement.className = 'classic-input';
-                inputElement.id = `input_${enKey}`;
-                inputElement.required = true;
-                inputElement.value = 0; 
+                inp = document.createElement('input');
+                inp.type = 'number'; inp.step = 'any'; inp.value = 0; inp.className = 'classic-input';
             }
-
-            tdInput.appendChild(inputElement);
-            tr.appendChild(tdLabel);
-            tr.appendChild(tdInput);
+            inp.id = `input_${enKey}`;
+            tdInput.appendChild(inp);
+            tr.appendChild(tdLabel); tr.appendChild(tdInput);
             formFieldsContainer.appendChild(tr);
         });
     }
@@ -220,49 +191,40 @@ document.addEventListener('DOMContentLoaded', () => {
         const payload = {};
         for (const [ruKey, enKey] of Object.entries(ruToEnMap)) {
             const input = document.getElementById(`input_${enKey}`);
-            if (input) {
-                payload[enKey] = input.type === 'number' ? parseFloat(input.value) : input.value;
-            }
+            if (input) payload[enKey] = input.type === 'number' ? parseFloat(input.value) : input.value;
         }
 
-        const originalBtnText = btnSubmit.textContent;
-        btnSubmit.textContent = 'Обработка...';
         btnSubmit.disabled = true;
-
         try {
             const res = await fetch('/api/classify', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
             });
-
-            if (!res.ok) throw new Error('Classification failed');
             const data = await res.json();
             const sym = data.symbolic_ai;
+            const ml = data.lstm_model;
 
             resultContainer.style.display = 'block';
-            
-            // Draw large UI matching Fig 15 style requests
             let dynArrow = '↔';
             if (sym.dynamics === 'Ухудшение') dynArrow = '↑';
             if (sym.dynamics === 'Улучшение') dynArrow = '↓';
 
             resultContainer.innerHTML = `
-                <div><strong>Результат диагностики</strong></div>
-                <hr>
-                <div>Состояние: <b>${sym.state_name}</b> (Текущий уровень: ${sym.state_level})</div>
+                <div class="mb-2"><strong>ЭКСПЕРТНОЕ ЗАКЛЮЧЕНИЕ</strong></div>
+                <div>Состояние: <b>${sym.state_name}</b> (Ур: ${sym.state_level})</div>
                 <div>Динамика: <b style="font-size:1.2em;">${dynArrow} ${sym.dynamics || 'Стабильно'}</b> 
-                     (Прошлый уровень: ${sym.previous_level || 'Нет'})</div>
-                <hr>
-                <div style="font-size: 0.9em; text-align: left;">${sym.explanation.replace(/\\n/g, '<br>')}</div>
+                     (Прошлый уровень: ${sym.previous_level || '-'})</div>
+                <div style="font-size:0.9em; margin-top:10px;">${sym.explanation.replace(/\\n/g, '<br>')}</div>
+                <hr style="border-top:1px solid #000; margin:15px 0;">
+                <div class="mb-2"><strong>НЕЙРОСЕТЕВАЯ ОЦЕНКА (LSTM)</strong></div>
+                <div>Предсказано: <b>${ml.predicted_state}</b> (Уверенность: ${ml.confidence.toFixed(1)}%)</div>
             `;
-
             loadHistory();
         } catch (error) {
             resultContainer.style.display = 'block';
-            resultContainer.innerHTML = `<span style="color:red;">Ошибка выполнения классификации.</span>`;
+            resultContainer.innerHTML = `<span style="color:red;">Ошибка.</span>`;
         } finally {
-            btnSubmit.textContent = originalBtnText;
             btnSubmit.disabled = false;
         }
     });
@@ -270,39 +232,38 @@ document.addEventListener('DOMContentLoaded', () => {
     async function loadHistory() {
         try {
             const res = await fetch('/api/history');
-            if (res.ok) {
-                const history = await res.json();
-                historyTableBody.innerHTML = '';
-                if (history.length === 0) {
-                    historyTableBody.innerHTML = `<tr><td colspan="4" class="text-center">Нет данных</td></tr>`;
-                    return;
-                }
+            const data = await res.json();
+            
+            // monitoring tab
+            historyTableBody.innerHTML = '';
+            if (data.length === 0) historyTableBody.innerHTML = `<tr><td colspan="4" class="text-center">Нет данных</td></tr>`;
+            
+            // evaluation tab
+            evaluationTableBody.innerHTML = '';
+            if (data.length === 0) evaluationTableBody.innerHTML = `<tr><td colspan="3" class="text-center">Нет данных</td></tr>`;
 
-                history.forEach(h => {
-                    const tr = document.createElement('tr');
-                    let dynamicsIcon = '↔';
-                    if (h.dynamics === 'Ухудшение') dynamicsIcon = '↑';
-                    if (h.dynamics === 'Улучшение') dynamicsIcon = '↓';
+            data.forEach(h => {
+                let dyn = '↔';
+                if (h.dynamics === 'Ухудшение') dyn = '↑';
+                if (h.dynamics === 'Улучшение') dyn = '↓';
+                const dt = new Date(h.timestamp).toLocaleString('ru-RU');
 
-                    const dt = new Date(h.timestamp);
-                    const formattedDate = dt.toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'});
+                historyTableBody.innerHTML += `<tr><td>${dt}</td><td>${h.state_name}</td><td class="text-center fw-bold">${dyn}</td><td>${h.evaluation || '-'}</td></tr>`;
+                evaluationTableBody.innerHTML += `<tr><td>${dt}</td><td>${h.state_name}</td><td>${h.evaluation || '-'}</td></tr>`;
+            });
+        } catch (e) {}
+    }
 
-                    tr.innerHTML = `
-                        <td>${formattedDate}</td>
-                        <td>${h.state_name}</td>
-                        <td class="fs-5 text-center"><b>${dynamicsIcon}</b></td>
-                        <td>${h.evaluation || '-'}</td>
-                    `;
-                    historyTableBody.appendChild(tr);
-                });
-            }
-        } catch (e) {
-            console.error("Failed to load history", e);
-        }
+    function populateEvalSelect() {
+        evalSelect.innerHTML = '';
+        dictEvaluations.forEach(ev => {
+            const opt = document.createElement('option'); opt.value = ev.id; opt.textContent = ev.name;
+            evalSelect.appendChild(opt);
+        });
     }
 
     // ==========================================
-    // GENERIC ENTITIES (EXPERT)
+    // GENERIC LISTS (EXPERT)
     // ==========================================
     async function loadGenericEntity() {
         genericEntityList.innerHTML = '<tr><td class="text-center">Загрузка...</td></tr>';
@@ -315,223 +276,240 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await fetch(endpoint);
             const data = await res.json();
             genericEntityList.innerHTML = '';
-            if (data.length === 0) {
-                genericEntityList.innerHTML = '<tr><td class="text-center text-muted">Нет данных</td></tr>';
-            }
+            if (data.length === 0) genericEntityList.innerHTML = '<tr><td class="text-center text-muted">Нет данных</td></tr>';
+            
             data.forEach(item => {
                 const tr = document.createElement('tr');
-                tr.innerHTML = `<td style="padding: 5px;"><span style="color:#d9534f; border:1px solid #d9534f; width:12px; height:12px; display:inline-block; text-align:center; line-height:10px; font-size:10px; margin-right:5px; cursor:pointer;">x</span> ${item.name}</td>`;
+                tr.innerHTML = `<td style="padding:5px;"><button class="classic-btn px-1 py-0 me-2 text-danger border-danger" onclick="deleteGenericEntity(${item.id})">✖</button>${item.name}</td>`;
                 genericEntityList.appendChild(tr);
             });
-            // Also refresh global dicts if parameters changed
-            if (currentGenericEntityType === 'kb-params') await fetchAllDictionaries();
-        } catch (e) {
-            genericEntityList.innerHTML = '<tr><td class="text-danger text-center">Ошибка</td></tr>';
-        }
+        } catch (e) {}
     }
 
-    genericEntityAddBtn.addEventListener('click', async () => {
-        const val = genericEntityInput.value.trim();
-        if (!val) return;
-
+    window.deleteGenericEntity = async function(id) {
         let endpoint = '';
         if (currentGenericEntityType === 'kb-evaluations') endpoint = '/api/kb/evaluations';
         if (currentGenericEntityType === 'kb-states') endpoint = '/api/kb/states';
         if (currentGenericEntityType === 'kb-params') endpoint = '/api/kb/parameters';
 
         try {
-            genericEntityAddBtn.disabled = true;
-            await fetch(endpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: val })
-            });
+            await fetch(`${endpoint}/${id}`, { method: 'DELETE' });
+            loadGenericEntity();
+        } catch(e) {}
+    };
+
+    genericEntityAddBtn.addEventListener('click', async () => {
+        const val = genericEntityInput.value.trim();
+        if (!val) return;
+        let endpoint = '';
+        if (currentGenericEntityType === 'kb-evaluations') endpoint = '/api/kb/evaluations';
+        if (currentGenericEntityType === 'kb-states') endpoint = '/api/kb/states';
+        if (currentGenericEntityType === 'kb-params') endpoint = '/api/kb/parameters';
+
+        genericEntityAddBtn.disabled = true;
+        try {
+            await fetch(endpoint, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({name: val}) });
             genericEntityInput.value = '';
             loadGenericEntity();
-        } catch (e) {
-            alert('Ошибка добавления');
-        } finally {
-            genericEntityAddBtn.disabled = false;
-        }
+        } catch (e) {}
+        finally { genericEntityAddBtn.disabled = false; }
     });
 
     // ==========================================
-    // DUAL LISTBOX (EXPERT)
+    // DUAL LISTBOX
     // ==========================================
-    function setupDualListboxSelect(tabTarget) {
-        dlParentSelect.innerHTML = '<option value="">-- Выберите значение --</option>';
+    function setupDualListbox() {
+        dlParentSelect.innerHTML = '<option value="">-- Выберите --</option>';
         currentParentId = null;
-        dlAvailable.innerHTML = '';
-        dlSelected.innerHTML = '';
+        dlAvailable.innerHTML = dlSelected.innerHTML = '';
+        document.getElementById('dlLeftTitle').textContent = "Множество";
+        document.getElementById('dlRightTitle').textContent = "Выбранные";
 
         let dataSource = [];
-        if (tabTarget === 'kb-clinical') {
-            dataSource = allClinicalPictures;
-        } else {
-            // For other tabs (Normal values, possible values, etc), use parameters as requested
-            dataSource = allParameters;
-        }
+        if (currentDualListboxType === 'kb-clinical') dataSource = dictClinicalPictures;
+        else if (currentDualListboxType === 'kb-clinical-states') dataSource = dictStates;
+        else dataSource = dictParameters;
 
         dataSource.forEach(item => {
-            const opt = document.createElement('option');
-            opt.value = item.id;
-            opt.textContent = item.name;
+            const opt = document.createElement('option'); opt.value = item.id; opt.textContent = item.name;
             dlParentSelect.appendChild(opt);
         });
     }
 
     dlParentSelect.addEventListener('change', (e) => {
         currentParentId = e.target.value;
-        if (currentParentId) {
-            loadDualListboxData(currentDualListboxType, currentParentId);
-        } else {
-            dlAvailable.innerHTML = '';
-            dlSelected.innerHTML = '';
-        }
+        if (currentParentId) refreshDualListbox();
+        else { dlAvailable.innerHTML = ''; dlSelected.innerHTML = ''; }
     });
 
-    async function loadDualListboxData(targetType, parentId) {
+    async function refreshDualListbox() {
+        if (!currentParentId) return;
         dlAvailable.innerHTML = '<li class="text-muted">Загрузка...</li>';
-        dlSelected.innerHTML = '<li class="text-muted">Загрузка...</li>';
-        
-        let relationType = 'clinical_picture';
-        // For mock logic, we map everything to the universal relation endpoint.
-        // In a full app, you'd map different targetTypes to different relation_types.
-        if (targetType !== 'kb-clinical') {
-            relationType = targetType; 
-        }
+        dlSelected.innerHTML = '';
 
         try {
-            // Fetch logic
-            // Since we only fully implemented /api/kb/clinical_mappings/{id} in python:
             let data = { available: [], selected: [] };
-            if (targetType === 'kb-clinical') {
-                const res = await fetch(`/api/kb/clinical_mappings/${parentId}`);
+            if (currentDualListboxType === 'kb-clinical') {
+                const res = await fetch(`/api/kb/clinical_mappings/${currentParentId}`);
                 if (res.ok) data = await res.json();
             } else {
-                // Mock behavior for other tabs so they aren't empty
-                data.available = allParameters.map(p => ({id: p.id, name: p.name}));
-                data.selected = [];
+                // Mock logic for other tabs to prevent empty lists
+                data.available = dictParameters.map(p => ({id: p.id, name: p.name}));
             }
-            
+
             dlAvailable.innerHTML = '';
             if (data.available.length === 0) dlAvailable.innerHTML = '<li class="text-muted">Нет данных</li>';
-            data.available.forEach(item => {
-                const li = document.createElement('li');
-                li.textContent = item.name;
-                li.dataset.id = item.id;
-                li.addEventListener('click', () => {
-                    Array.from(dlAvailable.children).forEach(c => c.classList.remove('selected'));
-                    li.classList.add('selected');
-                });
+            data.available.forEach(i => {
+                const li = document.createElement('li'); li.textContent = i.name; li.dataset.id = i.id;
+                li.onclick = () => { Array.from(dlAvailable.children).forEach(c=>c.classList.remove('selected')); li.classList.add('selected'); };
                 dlAvailable.appendChild(li);
             });
 
             dlSelected.innerHTML = '';
             if (data.selected.length === 0) dlSelected.innerHTML = '<li class="text-muted">Нет данных</li>';
-            data.selected.forEach(item => {
-                const li = document.createElement('li');
-                li.textContent = item.name;
-                li.dataset.id = item.id;
-                li.addEventListener('click', () => {
-                    Array.from(dlSelected.children).forEach(c => c.classList.remove('selected'));
-                    li.classList.add('selected');
-                });
+            data.selected.forEach(i => {
+                const li = document.createElement('li'); li.textContent = i.name; li.dataset.id = i.id;
+                li.onclick = () => { Array.from(dlSelected.children).forEach(c=>c.classList.remove('selected')); li.classList.add('selected'); };
                 dlSelected.appendChild(li);
             });
-        } catch(e) {
-            console.error(e);
-        }
+        } catch(e) {}
     }
 
-    async function moveItems(direction, all = false) {
+    async function handleDualAction(actionStr) {
         if (!currentParentId) return;
-
-        const sourceList = direction === 'right' ? dlAvailable : dlSelected;
-        const targetList = direction === 'right' ? dlSelected : dlAvailable;
-        const action = direction === 'right' ? 'add' : 'remove';
-
-        // Clear "Нет данных"
-        if (sourceList.querySelector('.text-muted')) return;
+        const isRight = actionStr.includes('right');
+        const isAll = actionStr.includes('all');
+        const src = isRight ? dlAvailable : dlSelected;
         
-        let itemsToMove = [];
-        if (all) {
-            itemsToMove = Array.from(sourceList.children);
+        let ids = [];
+        if (isAll) {
+            ids = Array.from(src.children).filter(c => !c.classList.contains('text-muted')).map(c => parseInt(c.dataset.id));
         } else {
-            const selectedItem = sourceList.querySelector('.selected');
-            if (selectedItem) {
-                itemsToMove = [selectedItem];
-            } else if (sourceList.children.length > 0) {
-                itemsToMove = [sourceList.children[0]]; // fallback to top element
-            }
+            const sel = src.querySelector('.selected');
+            if (sel && !sel.classList.contains('text-muted')) ids = [parseInt(sel.dataset.id)];
         }
 
-        if (itemsToMove.length === 0) return;
-
-        const ids = itemsToMove.map(li => parseInt(li.dataset.id));
+        if (ids.length === 0) return;
 
         try {
-            if (targetList.querySelector('.text-muted')) targetList.innerHTML = '';
-            
-            itemsToMove.forEach(li => {
-                li.classList.remove('selected');
-                targetList.appendChild(li);
-            });
-
-            if (sourceList.children.length === 0) sourceList.innerHTML = '<li class="text-muted">Нет данных</li>';
-
-            // Only clinical picture is mapped in backend currently, skip API call for mock tabs to avoid error
-            let relationType = 'clinical_picture';
-            if (currentDualListboxType !== 'kb-clinical') relationType = currentDualListboxType;
-
             await fetch(`/api/kb/rel`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ 
-                    relation_type: relationType,
+                    relation_type: currentDualListboxType === 'kb-clinical' ? 'clinical_picture' : currentDualListboxType,
                     parent_id: parseInt(currentParentId),
                     child_ids: ids,
-                    action: action
+                    action: isRight ? 'add' : 'remove'
                 })
             });
-        } catch (e) {
-            console.error(e);
-            loadDualListboxData(currentDualListboxType, currentParentId); // revert
+        } catch (e) {} finally {
+            refreshDualListbox();
         }
     }
 
-    btnDlRight.addEventListener('click', () => moveItems('right', false));
-    btnDlRightAll.addEventListener('click', () => moveItems('right', true));
-    btnDlLeft.addEventListener('click', () => moveItems('left', false)); 
-    btnDlLeftAll.addEventListener('click', () => moveItems('left', true)); 
+    document.getElementById('btnDlRight').onclick = () => handleDualAction('right');
+    document.getElementById('btnDlRightAll').onclick = () => handleDualAction('right-all');
+    document.getElementById('btnDlLeft').onclick = () => handleDualAction('left');
+    document.getElementById('btnDlLeftAll').onclick = () => handleDualAction('left-all');
+
+    // ==========================================
+    // TABLE EDITOR (Степень тяжести / Пригодность)
+    // ==========================================
+    function setupTableEditor() {
+        teParentSelect.innerHTML = '<option value="">-- Выберите параметр --</option>';
+        teTableBody.innerHTML = '<tr><td colspan="5" class="text-center">Нет данных</td></tr>';
+        dictParameters.forEach(p => {
+            const opt = document.createElement('option'); opt.value = p.id; opt.textContent = p.name;
+            teParentSelect.appendChild(opt);
+        });
+    }
+
+    teParentSelect.addEventListener('change', (e) => {
+        if(e.target.value) refreshTableEditor(e.target.value);
+        else teTableBody.innerHTML = '<tr><td colspan="5" class="text-center">Нет данных</td></tr>';
+    });
+
+    async function refreshTableEditor(paramId) {
+        teTableBody.innerHTML = '<tr><td colspan="5" class="text-center">Загрузка...</td></tr>';
+        try {
+            const res = await fetch('/api/kb/mappings');
+            const data = await res.json();
+            const filtered = data.filter(m => m.parameter_id === parseInt(paramId));
+            
+            teTableBody.innerHTML = '';
+            if (filtered.length === 0) teTableBody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">Нет данных</td></tr>';
+            
+            filtered.forEach(m => {
+                teTableBody.innerHTML += `
+                    <tr>
+                        <td class="text-center"><button class="classic-btn px-1 py-0 text-danger border-danger" onclick="deleteMapping(${m.id})">✖</button></td>
+                        <td class="text-center">${m.severity_level}</td>
+                        <td>${m.min_val !== null ? m.min_val : '-'}</td>
+                        <td>${m.max_val !== null ? m.max_val : '-'}</td>
+                        <td>${m.categorical_value || '-'}</td>
+                    </tr>
+                `;
+            });
+        } catch(e) {}
+    }
+
+    window.deleteMapping = async function(id) {
+        try {
+            await fetch(`/api/kb/mappings/${id}`, { method: 'DELETE' });
+            refreshTableEditor(teParentSelect.value);
+        } catch(e) {}
+    };
+
+    btnTeAdd.onclick = async () => {
+        const paramId = teParentSelect.value;
+        if (!paramId) return alert('Выберите параметр сверху!');
+        const lvl = document.getElementById('teLevel').value;
+        const minv = document.getElementById('teMin').value;
+        const maxv = document.getElementById('teMax').value;
+        const cat = document.getElementById('teCat').value;
+        
+        if (!lvl) return alert('Укажите степень тяжести');
+
+        try {
+            await fetch('/api/kb/mappings', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    parameter_id: parseInt(paramId),
+                    severity_level: parseInt(lvl),
+                    min_val: minv ? parseFloat(minv) : null,
+                    max_val: maxv ? parseFloat(maxv) : null,
+                    categorical_value: cat || null
+                })
+            });
+            document.getElementById('teLevel').value = '';
+            document.getElementById('teMin').value = '';
+            document.getElementById('teMax').value = '';
+            document.getElementById('teCat').value = '';
+            refreshTableEditor(paramId);
+        } catch(e) { alert('Ошибка добавления'); }
+    };
 
     // ==========================================
     // KB CHECK
     // ==========================================
     const btnCheckKb = document.getElementById('btnCheckKb');
-    const kbCheckResult = document.getElementById('kbCheckResult');
     if (btnCheckKb) {
-        btnCheckKb.addEventListener('click', async () => {
+        btnCheckKb.onclick = async () => {
             btnCheckKb.textContent = 'Проверка...';
-            btnCheckKb.disabled = true;
-            kbCheckResult.style.display = 'none';
-
             try {
                 const res = await fetch('/api/kb/check');
-                if (res.ok) {
-                    const data = await res.json();
-                    kbCheckResult.innerHTML = `<strong>Отчет проверки:</strong><br><br>` + data.report.join('<br>');
-                    kbCheckResult.style.display = 'block';
-                }
-            } catch(e) {
-                alert("Ошибка выполнения проверки");
-            } finally {
-                btnCheckKb.textContent = 'Запустить проверку';
-                btnCheckKb.disabled = false;
-            }
-        });
+                const data = await res.json();
+                const resBox = document.getElementById('kbCheckResult');
+                resBox.innerHTML = `<strong>Отчет:</strong><br><br>` + data.report.join('<br>');
+                resBox.style.display = 'block';
+            } catch(e) {} finally { btnCheckKb.textContent = 'Запустить проверку'; }
+        };
     }
 
-    // Init
-    init();
+    // START
+    applyRoleRestrictions();
+    initApp().then(() => {
+        document.querySelector('.sidebar-menu li.active').click();
+    });
 });
