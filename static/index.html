@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ru" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Astronomy Environment Monitor</title>
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Bootstrap Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container-fluid py-4 min-vh-100 bg-overlay">
+        <header class="d-flex justify-content-between align-items-center mb-4 text-white">
+            <h1 class="display-6 mb-0 fw-bold">
+                <i class="bi bi-stars text-primary"></i> AstroMonitor
+            </h1>
+            <div>
+                <button id="btnReloadKb" class="btn btn-outline-light btn-sm rounded-pill px-3 glass-btn">
+                    <i class="bi bi-arrow-clockwise"></i> Обновить базу знаний
+                </button>
+            </div>
+        </header>
+
+        <!-- Tabs -->
+        <ul class="nav nav-pills mb-4 glass-nav" id="appTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active rounded-pill px-4" id="monitoring-tab" data-bs-toggle="tab" data-bs-target="#monitoring" type="button" role="tab" aria-controls="monitoring" aria-selected="true">
+                    <i class="bi bi-activity"></i> Мониторинг
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link rounded-pill px-4" id="kb-tab" data-bs-toggle="tab" data-bs-target="#kb" type="button" role="tab" aria-controls="kb" aria-selected="false">
+                    <i class="bi bi-database"></i> База знаний
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link rounded-pill px-4" id="analytics-tab" data-bs-toggle="tab" data-bs-target="#analytics" type="button" role="tab" aria-controls="analytics" aria-selected="false">
+                    <i class="bi bi-graph-up"></i> Аналитика
+                </button>
+            </li>
+        </ul>
+
+        <!-- Tab Content -->
+        <div class="tab-content" id="appTabsContent">
+            
+            <!-- Monitoring Tab -->
+            <div class="tab-pane fade show active" id="monitoring" role="tabpanel" aria-labelledby="monitoring-tab">
+                <div class="row g-4">
+                    <div class="col-lg-7">
+                        <div class="card glass-card h-100 border-0 shadow-lg">
+                            <div class="card-body p-4">
+                                <h4 class="card-title mb-4 fw-light text-white">
+                                    <i class="bi bi-sliders text-info"></i> Ввод параметров среды
+                                </h4>
+                                <form id="measurementForm">
+                                    <div class="row g-3" id="formFieldsContainer">
+                                        <!-- Dynamically generated fields will go here -->
+                                        <div class="text-center text-secondary py-5" id="formLoading">
+                                            <div class="spinner-border spinner-border-sm" role="status"></div> Загрузка параметров...
+                                        </div>
+                                    </div>
+                                    <div class="d-grid mt-4">
+                                        <button type="submit" class="btn btn-primary btn-lg rounded-pill glow-btn" id="btnSubmit">
+                                            <i class="bi bi-cpu"></i> Выполнить диагностику
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-lg-5">
+                        <div class="card glass-card h-100 border-0 shadow-lg">
+                            <div class="card-body p-4 d-flex flex-column">
+                                <h4 class="card-title mb-4 fw-light text-white">
+                                    <i class="bi bi-clipboard2-data text-warning"></i> Результат диагностики
+                                </h4>
+                                <div id="resultContainer" class="flex-grow-1 d-flex flex-column justify-content-center text-center">
+                                    <div class="text-muted opacity-50">
+                                        <i class="bi bi-telescope display-1"></i>
+                                        <p class="mt-3">Заполните данные и запустите классификацию</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Knowledge Base Tab -->
+            <div class="tab-pane fade" id="kb" role="tabpanel" aria-labelledby="kb-tab">
+                <div class="card glass-card border-0 shadow-lg">
+                    <div class="card-body p-4">
+                        <h4 class="card-title mb-4 fw-light text-white">Текущие параметры системы</h4>
+                        <div class="table-responsive">
+                            <table class="table table-hover table-borderless table-dark-glass align-middle">
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Параметр</th>
+                                        <th>Ед. изм.</th>
+                                        <th>Тип данных</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="kbTableBody">
+                                    <tr>
+                                        <td colspan="4" class="text-center text-secondary py-4">
+                                            <div class="spinner-border spinner-border-sm" role="status"></div> Загрузка...
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Analytics Tab -->
+            <div class="tab-pane fade" id="analytics" role="tabpanel" aria-labelledby="analytics-tab">
+                <div class="card glass-card border-0 shadow-lg">
+                    <div class="card-body p-4">
+                        <h4 class="card-title mb-4 fw-light text-white">Исторические данные</h4>
+                        <div style="position: relative; height:60vh; width:100%">
+                            <canvas id="analyticsChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div class="toast-container position-fixed bottom-0 end-0 p-3">
+        <div id="liveToast" class="toast align-items-center text-bg-success border-0 glass-toast" role="alert" aria-live="assertive" aria-atomic="true">
+            <div class="d-flex">
+                <div class="toast-body" id="toastMessage">
+                    Успешно!
+                </div>
+                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bootstrap 5 JS Bundle -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <!-- Custom JS -->
+    <script src="app.js"></script>
+</body>
+</html>

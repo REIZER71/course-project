@@ -2,6 +2,7 @@ import logging
 from datetime import datetime
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, HTTPException
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
 from models import get_engine, get_session_factory, Measurement, KBParameter, KBState, History
@@ -12,8 +13,16 @@ from api_schemas import (
 from expert_solver import AstronomyExpertSystem
 from ml_solver import AstronomyLSTMPredictor
 
-logger = logging.getLogger(__name__)
+import logging
+import pydantic.json_schema
 
+# Monkeypatch for Pydantic 'custOm_error' bug
+if not hasattr(pydantic.json_schema.GenerateJsonSchema, 'custOm_error_schema'):
+    pydantic.json_schema.GenerateJsonSchema.custOm_error_schema = getattr(
+        pydantic.json_schema.GenerateJsonSchema, 'custom_error_schema'
+    )
+
+logger = logging.getLogger(__name__)
 # Global instances
 expert_system: AstronomyExpertSystem = None
 lstm_predictor: AstronomyLSTMPredictor = None
@@ -175,3 +184,6 @@ def reload_knowledge_base():
     expert_system.сбросить_кэш()
     _ = expert_system.правила
     return {"status": "success", "message": "Knowledge base rules reloaded successfully."}
+
+# Mount static files at the end to avoid shadowing API routes
+app.mount("/", StaticFiles(directory="static", html=True), name="static")
