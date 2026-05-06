@@ -130,46 +130,21 @@ def _anomaly_categorical(param: str) -> str:
 
 
 # ──────────────────────────────────────────────
-# State distribution helper (realistic mix)
+# Матрица переходов состояний (Марковская цепь)
 # ──────────────────────────────────────────────
 
-# Weights: good conditions should appear more often than critical ones,
-# matching real-world astronomical site statistics.
-STATE_WEIGHTS = {1: 0.35, 2: 0.30, 3: 0.25, 4: 0.10}
+МАТРИЦА_ПЕРЕХОДОВ = {
+    1: {1: 0.90, 2: 0.08, 3: 0.02, 4: 0.00},
+    2: {1: 0.08, 2: 0.85, 3: 0.05, 4: 0.02},
+    3: {1: 0.02, 2: 0.10, 3: 0.80, 4: 0.08},
+    4: {1: 0.00, 2: 0.02, 3: 0.18, 4: 0.80},
+}
 
-
-def _draw_state() -> int:
-    return random.choices(
-        population=list(STATE_WEIGHTS.keys()),
-        weights=list(STATE_WEIGHTS.values()),
-        k=1,
-    )[0]
-
-
-# ──────────────────────────────────────────────
-# Row generator
-# ──────────────────────────────────────────────
-
-def _generate_row(state_id: int, is_anomaly: bool) -> dict:
-    row: dict = {}
-
-    for param, level_cfg in NUMERIC_CONFIG.items():
-        mean, sigma = level_cfg[state_id]
-        val = float(rng.normal(mean, sigma))
-        if is_anomaly:
-            val = _anomaly_numeric(param)
-        lo, hi = NUMERIC_BOUNDS[param]
-        val = float(np.clip(val, lo, hi))
-        row[param] = round(val, 2)
-
-    for param, level_cfg in CATEGORICAL_CONFIG.items():
-        options = level_cfg[state_id]
-        val = random.choice(options)
-        if is_anomaly:
-            val = _anomaly_categorical(param)
-        row[param] = val
-
-    return row
+def _следующее_состояние(текущее: int) -> int:
+    вероятности = МАТРИЦА_ПЕРЕХОДОВ[текущее]
+    популяция = list(вероятности.keys())
+    веса = list(вероятности.values())
+    return random.choices(популяция, weights=веса, k=1)[0]
 
 
 # ──────────────────────────────────────────────
@@ -187,18 +162,49 @@ def synthesize(
     state_counts: dict[int, int] = {1: 0, 2: 0, 3: 0, 4: 0}
 
     current_time = START_TIME
+    текущее_состояние = 1
+    
+    # Инициализация предыдущих значений (центр 1-го состояния)
+    предыдущие_числа = {p: NUMERIC_CONFIG[p][1][0] for p in NUMERIC_CONFIG}
 
     for i in range(n_records):
-        state_id  = _draw_state()
+        текущее_состояние = _следующее_состояние(текущее_состояние)
         is_anomaly = random.random() < anomaly_rate
 
-        row = _generate_row(state_id, is_anomaly)
+        row: dict = {}
+        
+        # 1. Числовые признаки (плавный дрейф)
+        for param, level_cfg in NUMERIC_CONFIG.items():
+            target_mean, sigma = level_cfg[текущее_состояние]
+            
+            if is_anomaly:
+                val = _anomaly_numeric(param)
+            else:
+                # Шаг к цели (drift) + гауссовский шум
+                drift = (target_mean - предыдущие_числа[param]) * 0.2
+                noise = rng.normal(0, sigma * 0.3)
+                val = предыдущие_числа[param] + drift + noise
+                
+                lo, hi = NUMERIC_BOUNDS[param]
+                val = float(np.clip(val, lo, hi))
+                предыдущие_числа[param] = val  # обновляем только если не аномалия
+                
+            row[param] = round(val, 2)
+            
+        # 2. Категориальные признаки
+        for param, level_cfg in CATEGORICAL_CONFIG.items():
+            options = level_cfg[текущее_состояние]
+            val = random.choice(options)
+            if is_anomaly:
+                val = _anomaly_categorical(param)
+            row[param] = val
+
         row["timestamp"] = current_time.strftime("%Y-%m-%d %H:%M:%S")
-        row["state_id"]  = state_id
+        row["state_id"]  = текущее_состояние
         row["is_anomaly"] = int(is_anomaly)
 
         records.append(row)
-        state_counts[state_id] += 1
+        state_counts[текущее_состояние] += 1
         if is_anomaly:
             anomaly_count += 1
 
