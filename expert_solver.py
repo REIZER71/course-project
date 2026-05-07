@@ -254,6 +254,11 @@ class AstronomyExpertSystem:
         """
         уровни: dict[str, int] = {}
 
+        # Override moon phase if moon is below horizon
+        moon_pos = str(current_measurements.get("Положение Луны", "")).strip().lower()
+        if moon_pos == "за горизонтом":
+            current_measurements["Фаза Луны"] = "не влияет"
+
         # Классифицируем каждый переданный параметр
         for параметр, значение in current_measurements.items():
             уровни[параметр] = self._определить_уровень(параметр, значение)

@@ -10,6 +10,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let dictEvaluations = [];
     let dictStates = [];
     let dictClinicalPictures = [];
+    let paramLimits = {};
 
     const ruToEnMap = {
         "Температура": "temperature",
@@ -42,9 +43,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const measurementForm = document.getElementById('measurementForm');
     const resultContainer = document.getElementById('resultContainer');
     const btnSubmit = document.getElementById('btnSubmit');
-    const historyTableBody = document.getElementById('historyTableBody');
     const evaluationTableBody = document.getElementById('evaluationTableBody');
-    const evalSelect = document.getElementById('evalSelect');
 
     // Generic Lists
     const genericEntityList = document.getElementById('genericEntityList');
@@ -66,16 +65,18 @@ document.addEventListener('DOMContentLoaded', () => {
     // ==========================================
     async function initApp() {
         try {
-            const [pRes, eRes, sRes, cpRes] = await Promise.all([
+            const [pRes, eRes, sRes, cpRes, limRes] = await Promise.all([
                 fetch('/api/kb/parameters'),
                 fetch('/api/kb/evaluations'),
                 fetch('/api/kb/states'),
-                fetch('/api/kb/clinical_pictures')
+                fetch('/api/kb/clinical_pictures'),
+                fetch('/api/kb/limits')
             ]);
             if (pRes.ok) dictParameters = await pRes.json();
             if (eRes.ok) dictEvaluations = await eRes.json();
             if (sRes.ok) dictStates = await sRes.json();
             if (cpRes.ok) dictClinicalPictures = await cpRes.json();
+            if (limRes.ok) paramLimits = await limRes.json();
             
             buildMonitoringForm();
         } catch (e) {
@@ -190,7 +191,17 @@ document.addEventListener('DOMContentLoaded', () => {
         const payload = {};
         for (const [ruKey, enKey] of Object.entries(ruToEnMap)) {
             const input = document.getElementById(`input_${enKey}`);
-            if (input) payload[enKey] = input.type === 'number' ? parseFloat(input.value) : input.value;
+            if (input) {
+                let val = input.type === 'number' ? parseFloat(input.value) : input.value;
+                if (input.type === 'number' && paramLimits[enKey]) {
+                    const lim = paramLimits[enKey];
+                    if (val < lim.min || val > lim.max) {
+                        alert(`Значение параметра "${ruKey}" (${val}) выходит за пределы возможных значений (лимитов)!\nРазрешенный диапазон: от ${lim.min} до ${lim.max}`);
+                        return;
+                    }
+                }
+                payload[enKey] = val;
+            }
         }
 
         btnSubmit.disabled = true;
@@ -233,22 +244,18 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await fetch('/api/history');
             const data = await res.json();
             
-            historyTableBody.innerHTML = '';
-            if (data.length === 0) historyTableBody.innerHTML = `<tr><td colspan="4" class="text-center">Нет данных</td></tr>`;
-            
-            evaluationTableBody.innerHTML = '';
-            if (data.length === 0) evaluationTableBody.innerHTML = `<tr><td colspan="3" class="text-center">Нет данных</td></tr>`;
+            if (evaluationTableBody) {
+                evaluationTableBody.innerHTML = '';
+                if (data.length === 0) evaluationTableBody.innerHTML = `<tr><td colspan="3" class="text-center">Нет данных</td></tr>`;
 
-            data.forEach(h => {
-                let dyn = '↔';
-                if (h.dynamics === 'Ухудшение') dyn = '↑';
-                if (h.dynamics === 'Улучшение') dyn = '↓';
-                const dt = new Date(h.timestamp).toLocaleString('ru-RU');
-
-                historyTableBody.innerHTML += `<tr><td>${dt}</td><td>${h.state_name}</td><td class="text-center fw-bold">${dyn}</td><td>${h.evaluation || '-'}</td></tr>`;
-                evaluationTableBody.innerHTML += `<tr><td>${dt}</td><td>${h.state_name}</td><td>${h.evaluation || '-'}</td></tr>`;
-            });
-        } catch (e) {}
+                data.forEach(h => {
+                    const dt = new Date(h.timestamp).toLocaleString('ru-RU');
+                    evaluationTableBody.innerHTML += `<tr><td>${dt}</td><td>${h.state_name}</td><td>${h.evaluation || '-'}</td></tr>`;
+                });
+            }
+        } catch (e) {
+            console.error("History load error:", e);
+        }
     }
 
     // ==========================================
@@ -323,9 +330,13 @@ document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('dlLeftTitle').textContent = "Множество показателей";
             document.getElementById('dlRightTitle').textContent = "Выбранные показатели";
             dataSource = dictStates;
-        } else if (currentDualListboxType === 'kb-normal' || currentDualListboxType === 'kb-possible') {
+        } else if (currentDualListboxType === 'kb-normal') {
             document.getElementById('dlLeftTitle').textContent = "Возможные значения";
             document.getElementById('dlRightTitle').textContent = "Нормальные значения";
+            dataSource = dictParameters;
+        } else if (currentDualListboxType === 'kb-possible') {
+            document.getElementById('dlLeftTitle').textContent = "Множество значений";
+            document.getElementById('dlRightTitle').textContent = "Возможные значения";
             dataSource = dictParameters;
         }
 
@@ -347,31 +358,16 @@ document.addEventListener('DOMContentLoaded', () => {
         dlSelected.innerHTML = '';
 
         try {
+            const res = await fetch(`/api/kb/dual_list/${currentDualListboxType}/${currentParentId}`);
             let data = { available: [], selected: [] };
-            if (currentDualListboxType === 'kb-clinical') {
-                const res = await fetch(`/api/kb/clinical_mappings/${currentParentId}`);
-                if (res.ok) data = await res.json();
-            } else if (currentDualListboxType === 'kb-clinical-states') {
-                // mock using parameters
-                data.available = dictParameters.map(p => ({id: p.id, name: p.name}));
-            } else {
-                // kb-normal or kb-possible
-                const paramObj = dictParameters.find(p => p.id === parseInt(currentParentId));
-                if (paramObj && paramObj.data_type === 'categorical' && categoricalOptions[paramObj.name]) {
-                    data.available = categoricalOptions[paramObj.name].map((val, idx) => ({id: idx+1, name: val}));
-                } else {
-                    data.available = [
-                        {id: 1, name: "Диапазон 1 (Норма)"},
-                        {id: 2, name: "Диапазон 2 (Откл)"},
-                        {id: 3, name: "Диапазон 3 (Крит)"}
-                    ];
-                }
-            }
+            if (res.ok) data = await res.json();
 
             dlAvailable.innerHTML = '';
             if (data.available.length === 0) dlAvailable.innerHTML = '<li class="text-muted">Нет данных</li>';
             data.available.forEach(i => {
                 const li = document.createElement('li'); li.textContent = i.name; li.dataset.id = i.id;
+                if (i.min_val !== undefined) li.dataset.min = i.min_val;
+                if (i.max_val !== undefined) li.dataset.max = i.max_val;
                 li.onclick = () => { Array.from(dlAvailable.children).forEach(c=>c.classList.remove('selected')); li.classList.add('selected'); };
                 dlAvailable.appendChild(li);
             });
@@ -380,6 +376,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (data.selected.length === 0) dlSelected.innerHTML = '<li class="text-muted">Нет данных</li>';
             data.selected.forEach(i => {
                 const li = document.createElement('li'); li.textContent = i.name; li.dataset.id = i.id;
+                if (i.min_val !== undefined) li.dataset.min = i.min_val;
+                if (i.max_val !== undefined) li.dataset.max = i.max_val;
                 li.onclick = () => { Array.from(dlSelected.children).forEach(c=>c.classList.remove('selected')); li.classList.add('selected'); };
                 dlSelected.appendChild(li);
             });
@@ -392,22 +390,24 @@ document.addEventListener('DOMContentLoaded', () => {
         const isAll = actionStr.includes('all');
         const src = isRight ? dlAvailable : dlSelected;
         
-        let ids = [];
+        let elementsToMove = [];
         if (isAll) {
-            ids = Array.from(src.children).filter(c => !c.classList.contains('text-muted')).map(c => parseInt(c.dataset.id));
+            elementsToMove = Array.from(src.children).filter(c => !c.classList.contains('text-muted'));
         } else {
             const sel = src.querySelector('.selected');
-            if (sel && !sel.classList.contains('text-muted')) ids = [parseInt(sel.dataset.id)];
+            if (sel && !sel.classList.contains('text-muted')) elementsToMove = [sel];
         }
 
-        if (ids.length === 0) return;
+        if (elementsToMove.length === 0) return;
+
+        const ids = elementsToMove.map(c => parseInt(c.dataset.id));
 
         try {
             await fetch(`/api/kb/rel`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ 
-                    relation_type: currentDualListboxType === 'kb-clinical' ? 'clinical_picture' : currentDualListboxType,
+                    relation_type: currentDualListboxType,
                     parent_id: parseInt(currentParentId),
                     child_ids: ids,
                     action: isRight ? 'add' : 'remove'
@@ -433,6 +433,18 @@ document.addEventListener('DOMContentLoaded', () => {
             const opt = document.createElement('option'); opt.value = p.id; opt.textContent = p.name;
             teParentSelect.appendChild(opt);
         });
+        
+        // Hide/Show inputs based on table type
+        const isSeverity = currentTableEditorType === 'kb-severity';
+        document.getElementById('teLevel').style.display = isSeverity ? 'block' : 'none';
+        document.getElementById('teCat').style.display = isSeverity ? 'block' : 'none';
+        
+        // Update table headers
+        const thList = document.querySelectorAll('#kb-table-editor thead th');
+        if (thList.length >= 5) {
+            thList[1].style.display = isSeverity ? 'table-cell' : 'none';
+            thList[4].style.display = isSeverity ? 'table-cell' : 'none';
+        }
     }
 
     teParentSelect.addEventListener('change', (e) => {
@@ -443,21 +455,27 @@ document.addEventListener('DOMContentLoaded', () => {
     async function refreshTableEditor(paramId) {
         teTableBody.innerHTML = '<tr><td colspan="5" class="text-center">Загрузка...</td></tr>';
         try {
-            const res = await fetch('/api/kb/mappings');
+            let endpoint = currentTableEditorType === 'kb-severity' ? '/api/kb/mappings' : `/api/kb/table/${currentTableEditorType}`;
+            const res = await fetch(endpoint);
             const data = await res.json();
             const filtered = data.filter(m => m.parameter_id === parseInt(paramId));
             
             teTableBody.innerHTML = '';
             if (filtered.length === 0) teTableBody.innerHTML = '<tr><td colspan="5" class="text-center text-muted">Нет данных</td></tr>';
             
+            const isSeverity = currentTableEditorType === 'kb-severity';
+            
             filtered.forEach(m => {
+                let lvlHtml = isSeverity ? `<td class="text-center">${m.severity_level || '-'}</td>` : '';
+                let catHtml = isSeverity ? `<td>${m.categorical_value || '-'}</td>` : '';
+                
                 teTableBody.innerHTML += `
                     <tr>
                         <td class="text-center"><button class="classic-btn px-1 py-0 text-danger border-danger" onclick="deleteMapping(${m.id})">✖</button></td>
-                        <td class="text-center">${m.severity_level}</td>
+                        ${lvlHtml}
                         <td>${m.min_val !== null ? m.min_val : '-'}</td>
                         <td>${m.max_val !== null ? m.max_val : '-'}</td>
-                        <td>${m.categorical_value || '-'}</td>
+                        ${catHtml}
                     </tr>
                 `;
             });
@@ -466,7 +484,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     window.deleteMapping = async function(id) {
         try {
-            await fetch(`/api/kb/mappings/${id}`, { method: 'DELETE' });
+            let endpoint = currentTableEditorType === 'kb-severity' ? `/api/kb/mappings/${id}` : `/api/kb/table/${currentTableEditorType}/${id}`;
+            await fetch(endpoint, { method: 'DELETE' });
             refreshTableEditor(teParentSelect.value);
         } catch(e) {}
     };
@@ -479,19 +498,25 @@ document.addEventListener('DOMContentLoaded', () => {
         const maxv = document.getElementById('teMax').value;
         const cat = document.getElementById('teCat').value;
         
-        if (!lvl) return alert('Укажите степень тяжести');
+        const isSeverity = currentTableEditorType === 'kb-severity';
+        if (isSeverity && !lvl) return alert('Укажите степень тяжести');
+
+        let payload = {
+            parameter_id: parseInt(paramId),
+            min_val: minv ? parseFloat(minv) : null,
+            max_val: maxv ? parseFloat(maxv) : null
+        };
+        if (isSeverity) {
+            payload.severity_level = parseInt(lvl);
+            payload.categorical_value = cat || null;
+        }
 
         try {
-            await fetch('/api/kb/mappings', {
+            let endpoint = isSeverity ? '/api/kb/mappings' : `/api/kb/table/${currentTableEditorType}`;
+            await fetch(endpoint, {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({
-                    parameter_id: parseInt(paramId),
-                    severity_level: parseInt(lvl),
-                    min_val: minv ? parseFloat(minv) : null,
-                    max_val: maxv ? parseFloat(maxv) : null,
-                    categorical_value: cat || null
-                })
+                body: JSON.stringify(payload)
             });
             document.getElementById('teLevel').value = '';
             document.getElementById('teMin').value = '';

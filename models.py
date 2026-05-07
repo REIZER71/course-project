@@ -158,8 +158,21 @@ class KBClinicalMapping(Base):
     clinical_picture_id: int = Column(Integer, ForeignKey("kb_clinical_picture.id"), nullable=False)
     parameter_id: int = Column(Integer, ForeignKey("kb_parameter.id"), nullable=False)
 
+class KBStateMapping(Base):
+    __tablename__ = "kb_state_mapping"
+    id: int = Column(Integer, primary_key=True, autoincrement=True)
+    state_id: int = Column(Integer, ForeignKey("kb_state.id"), nullable=False)
+    parameter_id: int = Column(Integer, ForeignKey("kb_parameter.id"), nullable=False)
+
 class KBNormalValues(Base):
     __tablename__ = "kb_normal_values"
+    id: int = Column(Integer, primary_key=True, autoincrement=True)
+    parameter_id: int = Column(Integer, ForeignKey("kb_parameter.id"), nullable=False)
+    min_val: float | None = Column(Float, nullable=True)
+    max_val: float | None = Column(Float, nullable=True)
+
+class KBPossibleValues(Base):
+    __tablename__ = "kb_possible_values"
     id: int = Column(Integer, primary_key=True, autoincrement=True)
     parameter_id: int = Column(Integer, ForeignKey("kb_parameter.id"), nullable=False)
     min_val: float | None = Column(Float, nullable=True)
