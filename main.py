@@ -75,9 +75,7 @@ async def lifespan(app: FastAPI):
             db.commit()
         except Exception:
             db.rollback()
-    
     db.close()
-    
     yield
     # Cleanup if needed
     logger.info("Shutting down...")
